@@ -126,6 +126,9 @@ async def test_real_service_pipeline_is_timed_without_writes_or_persistent_patch
     )
     assert row["returned_hits"] == 1
     assert row["top1_score"] == 3.0 and row["top1_expected"] is True
+    assert row["expected_rank"] == 1
+    assert row["expected_rank_score"] == 3.0
+    assert row["score_gate_at_zero_accepted_hits"] == 1
     assert row["total_ms"] >= 0
     assert row["calls"]["embedding_ms"] == 1
     assert row["calls"]["qdrant_dense_ms"] == 1
@@ -186,3 +189,15 @@ async def test_candidate_budget_uses_existing_retrieval_path_and_restores_settin
         assert service._rerank_candidates == 3 and service._final == 3
         assert profiled["top1_expected"] is True
     assert service._rerank_candidates == 5 and service._final == 5
+
+
+@pytest.mark.asyncio
+async def test_profile_evidence_span_is_checked_without_exposing_source_text():
+    service, _ = build_service()
+    identity = ChatIdentity("synthetic-development-public", "public")
+    title = "FA-BENCH-synthetic-01234567-hr-leave"
+    good = await profile_retrieval_async(service, identity, "مرخصی", title, "دو روز کاری")
+    bad = await profile_retrieval_async(service, identity, "مرخصی", title, "پاسخ ساختگی ناموجود")
+    assert good["expected_answer_present"] is True
+    assert bad["expected_answer_present"] is False
+    assert "text" not in good and "reference_answer" not in good

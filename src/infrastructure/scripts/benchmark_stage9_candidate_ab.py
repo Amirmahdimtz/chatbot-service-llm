@@ -77,7 +77,7 @@ def load_benchmark_inputs(
         case_id, key = entry.get("id"), entry.get("source_key")
         question, answer = entry.get("question"), entry.get("reference_answer")
         if (not isinstance(case_id, str) or not ID_PATTERN.fullmatch(case_id)
-                or case_id in seen or key not in keys
+                or case_id in seen or not isinstance(key, str) or key not in keys
                 or not isinstance(question, str) or not 0 < len(question.strip()) <= 2048
                 or not isinstance(answer, str) or not 0 < len(answer.strip()) <= 2048):
             raise BenchmarkError("Invalid positive benchmark case")

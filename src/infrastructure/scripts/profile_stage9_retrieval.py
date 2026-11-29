@@ -100,6 +100,7 @@ def _ms(nanoseconds: int) -> float:
 
 async def profile_retrieval_async(
     service: KnowledgeIndexService, identity, question: str, expected_title: str | None = None,
+    reference_answer: str | None = None,
 ) -> dict:
     """Time actual provider calls without modifying shared service code or persisted data."""
     elapsed: dict[str, int] = defaultdict(int)
@@ -164,6 +165,22 @@ async def profile_retrieval_async(
     other_ns = max(0, total_ns - sum(elapsed.values()))
     top = hits[0] if hits else {}
     score = top.get("score")
+    matching = [
+        (rank, hit) for rank, hit in enumerate(hits, 1)
+        if expected_title is not None and hit.get("title") == expected_title
+    ]
+    first_match = matching[0] if matching else None
+    raw_expected_score = first_match[1].get("score") if first_match else None
+    expected_score = (
+        float(raw_expected_score)
+        if type(raw_expected_score) in (int, float) and math.isfinite(raw_expected_score)
+        else None
+    )
+    gated = sum(
+        type(hit.get("score")) in (int, float)
+        and math.isfinite(hit["score"]) and hit["score"] >= 0
+        for hit in hits
+    )
     return {
         "total_ms": _ms(total_ns),
         **{key: _ms(elapsed[key]) for key in STAGES},
@@ -174,6 +191,14 @@ async def profile_retrieval_async(
         "top1_expected": (
             top.get("title") == expected_title if expected_title is not None else None
         ),
+        "expected_rank": first_match[0] if first_match else None,
+        "expected_rank_score": expected_score,
+        "expected_answer_present": (
+            any(reference_answer in hit.get("text", "") for _, hit in matching)
+            if reference_answer is not None else None
+        ),
+        # Diagnostic only: the actual gate remains inside RagService.
+        "score_gate_at_zero_accepted_hits": gated,
     }
 
 
@@ -191,7 +216,9 @@ def summarize(samples: list[dict]) -> dict:
     }
 
 
-async def run_profile_async(args: argparse.Namespace, question: str) -> dict:
+async def run_profile_async(
+    args: argparse.Namespace, question: str, reference_answer: str | None = None,
+) -> dict:
     check_environment(os.environ)
     bootstrap_di()
     db = resolve(PsqlDbContext)
@@ -216,11 +243,13 @@ async def run_profile_async(args: argparse.Namespace, question: str) -> dict:
                 "final": service._final,
             }
             for _ in range(args.warmup):
-                await profile_retrieval_async(service, identity, question, expected_title)
+                await profile_retrieval_async(
+                    service, identity, question, expected_title, reference_answer,
+                )
             samples = []
             for _ in range(args.runs):
                 samples.append(await profile_retrieval_async(
-                    service, identity, question, expected_title,
+                    service, identity, question, expected_title, reference_answer,
                 ))
         return {
             "schema_version": 1,
@@ -249,6 +278,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fixture-hash-prefix", required=True)
     parser.add_argument("--question-b64", required=True)
     parser.add_argument("--expected-key", default=None)
+    parser.add_argument("--reference-answer-b64", default=None,
+                        help="Optional synthetic exact answer span; never echoed")
     parser.add_argument("--runs", type=int, default=2)
     parser.add_argument("--warmup", type=int, default=0)
     parser.add_argument("--rerank-candidates", type=int, default=None,
@@ -267,7 +298,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.rerank_candidates is not None and not 1 <= args.rerank_candidates <= 100:
             raise ProfileError("Candidate budget must be between 1 and 100")
         question = decode_question(args.question_b64)
-        result = asyncio.run(run_profile_async(args, question))
+        if args.reference_answer_b64 is not None and args.expected_key is None:
+            raise ProfileError("Reference answer requires a source key")
+        reference_answer = (
+            decode_question(args.reference_answer_b64)
+            if args.reference_answer_b64 is not None else None
+        )
+        result = asyncio.run(run_profile_async(args, question, reference_answer))
         print(json.dumps(result, ensure_ascii=True, separators=(",", ":")), flush=True)
         return 0
     except Exception as exc:

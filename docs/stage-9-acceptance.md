@@ -1,5 +1,10 @@
 # Stage 9 — Software acceptance and deployment readiness (2026-11-29)
 
+**Stage 9 software acceptance: COMPLETED** — the 2026-11-29 Windows run on
+`e5ac86d83b5a5133d0dcd42e5705e2eb74db0790` and the matching
+GitHub Actions run `46264076711` passed the agreed software delivery gates.
+**Production model quality and deployment SLA: NOT ACCEPTED / OUT OF THIS GATE.**
+
 ## Acceptance decision and scope
 
 **Software acceptance and model/deployment readiness are separate decisions.** Stage 9 delivers
@@ -27,7 +32,7 @@ contracts and model/server performance must be revalidated before Production use
 | RAG and citations | Stage 5/6/9 real source-scoping tests, citation metadata, malformed source rejection and newly added two-source RAG→SSE→History integration (mocked index and model) | Suite green; **not** proof of semantic correctness of LLM output |
 | Streaming integrity | SSE event ordering, terminal persistence on normal completion, missing-evidence bypass and partial LLM output correctly marked failed | Suite green |
 | Metrics and limits | Recorded real local 1.7B and isolated retrieval benchmark evidence in `docs/stage-9-validation.md` | Reproducible scripts, observed failures documented without invented throughput |
-| Windows parity | User's latest Windows generation-probe suite: 20 passed on `372dbf8`; targeted tests on final commit | Must be run and reported by user for local handoff |
+| Windows parity | User's 2026-11-29 local run on `e5ac86d`: focused suite 50 passed (1 warning); full suite 308 passed / 3 skipped (1 warning); compileall and Alembic history passed; three isolated Compose services healthy | **Passed** for agreed software acceptance; the existing Compose image was not rebuilt on this final commit |
 
 No Stage 9 endpoint or migration changes are introduced by acceptance-only tests.
 CI's disposable databases, fake generator and simulated HTTP tests are not evidence of
@@ -87,9 +92,47 @@ commands in [Stage 9 validation](stage-9-validation.md). Collect only sanitized
 `git rev-parse HEAD`, pytest summaries, Alembic output and Compose service status.
 Do not share local credentials or private host paths.
 
+## Verified closure evidence (2026-11-29)
+
+The user performed the following non-destructive checks after a clean
+`git pull --ff-only origin main`:
+
+- Git HEAD: `e5ac86d83b5a5133d0dcd42e5705e2eb74db0790`.
+- `python -m compileall -q src tests`: passed, exit code 0.
+- Focused `test_stage9_scenarios.py`, `test_stage6_api.py`,
+  `test_stage6_unit.py`, `test_stage9_generation_fidelity.py`:
+  **50 passed, 1 warning** in 24.32 s.
+- `python -m pytest -q`: **308 passed, 3 skipped, 1 warning**
+  in 81.41 s. Skipped tests were not counted as passed.
+  The warning is a `StarletteDeprecationWarning` from
+  `fastapi.testclient` regarding `httpx`; a compatibility/dependency
+  follow-up, not a failed acceptance test. Do not add `httpx2` without
+  validating this project's pinned dependency compatibility.
+- `python -m alembic -c src/infrastructure/alembic/alembic.ini history`:
+  passed, revision head `20261115_04`. This lists committed migrations;
+  it is **not** proof that a local DB received a new migration.
+- `docker compose --project-name stage5-fa-benchmark ps`:
+  `app` healthy on host `18010`, PostgreSQL healthy on `15442`,
+  Qdrant healthy on `16343`. These are already-running local services;
+  the app container was not rebuilt on this documentation/test commit.
+- Matching GitHub Actions run:
+  [46264076711](https://github.com/Amirmahdimtz/chatbot-service-llm/actions/runs/46264076711),
+  overall **success**. Python 3.11 and 3.12 each reported
+  **308 passed, 3 skipped, 1 warning**; the Windows environment and
+  Infrastructure jobs passed, including actual disposable PostgreSQL
+  integration, Qdrant integration, migration upgrade, parser smoke and
+  non-destructive restart.
+
+**Definition of Done:** Completed for Stage 9 software/benchmark tooling and
+synthetic backend acceptance. End-to-end human-vetted generator semantics,
+production model selection, authorized organizational identity integration and
+server-specific performance remain explicitly **unverified** and are never
+presented as passing Stage 9 model-production acceptance. Stage 10 has not
+started.
+
 ## Status rule
 
-Report **completed (Stage 9 software)** only once the final commit's CI jobs pass
-and the agreed targeted Windows checks pass. If either remains unverified, report
-**partial** and state the exact missing check. This rule does **not** convert
-known model mistakes into successful results or authorize Production deployment.
+Stage 9 software completion is supported by the evidence above. Documentation-only
+closure commits must also receive passing CI before being treated as the final
+verified main state. This completion does **not** convert known model mistakes
+into successful results or authorize Production deployment.

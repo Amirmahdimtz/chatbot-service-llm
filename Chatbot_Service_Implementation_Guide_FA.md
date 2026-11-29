@@ -2,7 +2,7 @@
 
 > **نام فایل:** `Chatbot_Service_Implementation_Guide_FA.md`  
 > **پروژه:** `chatbot-service-llm`  
-> **نسخه سند:** `1.6.16`  
+> **نسخه سند:** `1.6.17`  
 > **تاریخ تدوین:** `2026-11-10`  
 > **وضعیت:** قرارداد محصول و تصمیم‌های معماری مورد توافق؛ برخی تنظیمات مدل و استقرار محلی تا زمان Benchmark قابل اصلاح هستند.  
 > **سند همراه و الزامی:** `Service_Architecture_Guide_FA.md`
@@ -844,6 +844,7 @@ storage:
 | 2026-11-15 | Stage 9 isolated synthetic evaluation | Dataset نسخه‌دار تمام هفت سناریو با Oracle؛ Seed فقط در DB نام‌گذاری‌شده آزمایشی و با Marker صریح، بدون حذف یا overwrite داده متعلق به دیگران | Stage 9 implementation; Local confirmation pending |
 | 2026-11-15 | Stage 9 real local model benchmark | Stream واقعی llama.cpp روی loopback، Warm-up، TTFT/Latency p50/p95؛ token/s فقط با usage واقعی؛ Mock و نتایج CPU/RAM جدا می‌مانند | local 1.7B benchmark passed; quality/resource acceptance pending |
 | 2026-11-15 | Stage 9 Persian answer quality review | مدل سبک Qwen3-1.7B در هشت درخواست بدون خطای HTTP و با ۶ پایان طبیعی/۲ پایان به‌علت سقف توکن اجرا شد؛ در داوری چهار Prompt، کیفیت فارسی و تبعیت دقیق از دستور کافی نبود. Baseline عملیاتی بودن به معنی پذیرش کیفیت یا امنیت نیست؛ هرگونه تعویض مدل پس از A/B کنترل‌شده و سنجش منابع انجام شود؛ فعلاً Production unchanged | observed acceptance gap; no model switch approved |
+| 2026-11-29 | Stage 9 Windows and CI software acceptance verified | کاربر روی Commit `e5ac86d83b5a5133d0dcd42e5705e2eb74db0790` اجرای `compileall` موفق، ۵۰ تست هدفمند موفق، مجموعه کامل با ۳۰۸ موفق/۳ skipped، تاریخچه Alembic تا `20261115_04` و سلامت سه سرویس Docker ایزوله را گزارش کرد؛ CI همان Commit برای هر دو Python، Windows و Infrastructure موفق است. معیارهای نرم‌افزاری مرحله ۹ محقق شده‌اند. هشدار سازگاری Starlette/httpx و موارد skipped مستند شده‌اند و مدل 1.7B و SLA سرور Production همچنان تأیید نشده‌اند؛ شروع مرحله ۱۰ منوط به درخواست بعدی کاربر است | `completed` (Stage 9 software); Production model/deployment not accepted |
 | 2026-11-29 | Stage 9 software delivery versus model deployment acceptance | طبق تصمیم صریح کاربر، قبولی Backend/API/RAG/SSE/Seed/Security و Benchmarks مرحله ۹ مستقل از دقت و سرعت مدل کم‌مصرف توسعه سنجیده می‌شود. محدودیت عددی واقعی `Qwen3-1.7B-Q4_K_M` و Latency پردازنده i7-6700 به‌عنوان ریسک مستند به اعتبارسنجی مدل و SLA سرور مقصد منتقل می‌شود، بدون ادعای تأیید مدل برای Production. آزمون تکمیلی چندمنبعی RAG→SSE→History، توقف مدل با `OUTPUT_LIMIT` و نبود شواهد در سطح API افزوده شد. هیچ قرارداد API، Migration، Prompt یا دسترسی Production تغییر نکرد | تکمیل نرم‌افزار در انتظار CI و آزمون Windows؛ Production model not accepted |
 | 2026-11-29 | Stage 9 two-case source-label A/B and numeric validation guard | دو گزارش Windows مجموعاً ۱۲ خروجی مدل: مرخصی هر سه روش ۱/۲ صحیح، پژوهش baseline برابر ۱/۲ و روش‌های کوتاه ۲/۲؛ در کل baseline=۲/۴ و short/compact=۳/۴. نتیجه قبلی موفقیت ۲/۲ قالب کوتاه برای مرخصی تکرار نشد و تغییر Production رد شد. ارزیاب آزمایشی فقط‌خواندنی اکنون وجود هم‌زمان مقدار صحیح و مقدار متناقض «روز کاری» را جداگانه ثبت می‌کند؛ بدون تغییر API یا داده | ابزار Quality Guard پیاده‌سازی، بررسی مدل قوی‌تر و اعتبارسنجی گسترده باز |
 | 2026-11-29 | Stage 9 compact-evidence A/B and numbered-label follow-up | آزمایش مستقیم شش درخواست مرخصی: `compact_evidence` در هر ۲ اجرا پاسخ صحیح «۲ روز کاری» داد، `baseline` در ۱/۲ درست بود و `persian_system` در ۰/۲ درست بود. هنوز تغییر Production مجاز نیست؛ Variant آزمایشی `short_source_label` با حفظ `[source 1; version=1]` و حذف فقط UUIDهای درون Prompt برای سنجش Citation Fidelity اضافه شد؛ سؤال عددی دوم پژوهش نیز پوشش داده شد | ابزار و تست اضافه شد؛ سنجش Windows، کنترل چندمنبعی و امنیتی باز |
@@ -938,6 +939,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.17` | `2026-11-29` | ثبت قبولی عملی مرحله ۹ نرم‌افزار براساس ۵۰ تست هدفمند، ۳۰۸ تست موفق/۳ skipped در Windows و CI کامل، با تفکیک ریسک کیفیت LLM و SLA استقرار. |
 | `1.6.16` | `2026-11-29` | تفکیک معیار پذیرش نرم‌افزار مرحله ۹ از سنجش مدل/سرور؛ تکمیل آزمون‌های E2E چندمنبعی و گزارش تحویل مستقل، با حفظ fail-closed و ثبت ریسک مدل موجود. |
 | `1.6.15` | `2026-11-29` | ثبت گزارش مقایسه واقعی دو سؤال عددی و افزودن تشخیص تضاد عددی فقط در Benchmark مصنوعی، بدون تغییر مسیر عملیاتی RAG و Citation. |
 | `1.6.14` | `2026-11-29` | ثبت نتایج A/B قالب شواهد؛ افزودن Variant عددی-منبعی کوتاه برای آزمایش مدل محلی بدون تغییر RAG عملیاتی یا شناسه‌های Citation در SSE. |

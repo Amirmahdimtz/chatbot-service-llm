@@ -8,7 +8,8 @@ import pytest
 from src.infrastructure.scripts.check_stage9_generation_fidelity import (
     ProbeError, PERSIAN_SYSTEM_PROMPT, VERBATIM_PROMPT_ADDITION, check_environment,
     compact_synthetic_evidence, load_case, measure_async,
-    prepare_synthetic_context, validate_variants, run_async,
+    prepare_synthetic_context, short_source_labeled_evidence, validate_variants,
+    run_async,
 )
 
 
@@ -86,6 +87,7 @@ def test_reject_non_fixture_cases():
 def test_stage9_diagnostic_variants_are_restricted_and_distinct():
     validate_variants(("baseline", "persian_system"))
     validate_variants(("baseline", "compact_evidence", "exact_quantity"))
+    validate_variants(("baseline", "short_source_label", "compact_evidence"))
     for invalid in ((), ("baseline",),
                     ("baseline", "baseline"),
                     ("baseline", "unexpected"),
@@ -141,3 +143,57 @@ def test_compact_evidence_guard_preserves_exact_fact():
     assert len(compact.encode("utf-8")) <= 512
     with pytest.raises(ProbeError):
         compact_synthetic_evidence({"text": "no numeric fact"}, case)
+
+
+
+@pytest.mark.asyncio
+async def test_short_source_label_retains_source_mapping_and_exact_evidence():
+    case, document = load_case("hr-leave-2")
+    _, original = await prepare_synthetic_context(case, document, Config())
+    short = short_source_labeled_evidence(original, case)
+    assert original.startswith("[source 1; document=")
+    assert short.startswith("[source 1; version=1]\n<<<UNTRUSTED_EVIDENCE>>>")
+    assert "document=" not in short.splitlines()[0]
+    assert "chunk=" not in short.splitlines()[0]
+    assert original.split("<<<UNTRUSTED_EVIDENCE>>>", 1)[1] == short.split(
+        "<<<UNTRUSTED_EVIDENCE>>>", 1,
+    )[1]
+    assert case["reference_answer"] in short
+    with pytest.raises(ProbeError):
+        short_source_labeled_evidence(original.replace("[source 1", "[source 8", 1), case)
+
+
+@pytest.mark.asyncio
+async def test_short_source_label_variant_keeps_original_prompt(monkeypatch):
+    from src.infrastructure.scripts import check_stage9_generation_fidelity as module
+
+    calls = []
+
+    class CapturingProvider:
+        def __init__(self, _config):
+            pass
+
+        async def stream_chat_async(self, message, history=None, system_prompt=None,
+                                    evidence=None):
+            calls.append((message, history, system_prompt, evidence))
+            yield "دو روز کاری قبل از شروع"
+
+    monkeypatch.setattr(module, "LlamaCppProvider", CapturingProvider)
+    report = await run_async(
+        "hr-leave-2", 1, Config(), ("baseline", "short_source_label"),
+    )
+    assert len(calls) == 2
+    assert calls[0][0:3] == calls[1][0:3]
+    assert calls[0][3].startswith("[source 1; document=")
+    assert calls[1][3].startswith("[source 1; version=1]")
+    assert report["summary"]["short_source_label"]["factual_span_passes"] == 1
+    assert report["short_source_label_evidence_sha256"] is not None
+
+
+@pytest.mark.asyncio
+async def test_second_numeric_case_uses_distinct_reference_answer():
+    case, document = load_case("research-proposal-2")
+    assert case["reference_answer"] == "پنج روز کاری"
+    _, evidence = await prepare_synthetic_context(case, document, Config())
+    assert case["reference_answer"] in evidence
+    assert short_source_labeled_evidence(evidence, case).count("پنج روز کاری") == 1

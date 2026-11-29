@@ -794,3 +794,49 @@ finally {
 The above line-wrapped `python -m` invocation is conceptual; in
 PowerShell put the command with options on one line or use backticks.
 The output contains only synthetic answers and timing metadata.
+
+### 2026-11-29: observed 3-format direct LLM experiment and numbered-citation probe
+
+The real Windows `stage9-direct-format-ab-20261129.json` run used
+`hr-leave-2` with temperature override unset (6 actual direct LLM calls):
+
+| Variant | Exact numeric fact | Actual responses |
+|---|---:|---|
+| `baseline` | 1/2 | `1 روز کاری`, `2 روز کاری` |
+| `persian_system` | 0/2 | Both wrongly claimed no evidence |
+| `compact_evidence` | 2/2 | Both correctly answered `2 روز کاری` |
+
+These small numbers suggest prompt/evidence packaging is relevant to
+the model's observed generation drift; they do **not** prove that removing
+the source identifiers caused the difference, nor establish sustained
+accuracy, latency, source traceability or prompt-injection resistance.
+The non-comparable cold/warm latencies must not be used to choose a faster
+variant. A Persian-only system prompt is not accepted from these observations.
+
+A new `short_source_label` **diagnostic-only** variant preserves
+`[source 1; version=1]` and the exact same untrusted-data delimiters,
+document text, question and original system prompt, while removing only
+the model-visible document/chunk UUIDs. The external SSE source metadata
+is untouched because the actual RAG/Chat implementations are unchanged.
+One additional numeric fixture, `research-proposal-2` (answer:
+`پنج روز کاری`), is now supported to assess generalization beyond leave.
+
+Run two separate, read-only direct probes on the original local model:
+
+```powershell
+$OutputLeave = 'D:\chatbot-stage9-results\stage9-short-label-leave-20261129.json'
+$OutputResearch = 'D:\chatbot-stage9-results\stage9-short-label-research-20261129.json'
+if ((Test-Path $OutputLeave) -or (Test-Path $OutputResearch)) { throw 'Choose new output names' }
+python -m src.infrastructure.scripts.check_stage9_generation_fidelity --case-id hr-leave-2 --trials 2 --variants baseline short_source_label compact_evidence --output $OutputLeave
+if ($LASTEXITCODE -ne 0) { throw 'Leave probe failed' }
+python -m src.infrastructure.scripts.check_stage9_generation_fidelity --case-id research-proposal-2 --trials 2 --variants baseline short_source_label compact_evidence --output $OutputResearch
+if ($LASTEXITCODE -ne 0) { throw 'Research probe failed' }
+```
+
+As in the previous probe, set the explicit isolated development
+environment marker and loopback LLM URL, keep temperature unset,
+use only the committed synthetic dataset, and restore original process
+environment afterward. The direct probe never writes to SQL/Qdrant or
+changes the running SSE service. Before any Production adoption, validate
+multi-source citation ordering, injection resistance, negative controls
+and repeated numeric accuracy on a broader set of scenarios.

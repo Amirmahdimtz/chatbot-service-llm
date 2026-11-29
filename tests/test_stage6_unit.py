@@ -1,7 +1,7 @@
 """Stage 6: routing, query-aware evidence, citation fidelity and failure handling."""
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -181,3 +181,50 @@ async def test_retrieval_and_model_failure_never_mark_completed():
         assert events[-2].name == "error" and events[-2].payload["code"] == expected
         assert events[-1].payload["status"] == "failed"
         assert conversations.saved[0][0] == "failed"
+
+@pytest.mark.asyncio
+async def test_experimental_rag_score_gate_filters_low_and_invalid_scores():
+    positive = hit("پاسخ مستند: دو روز کاری", score=2.69869327545166)
+    low = hit("سند نامرتبط", score=-2.24483633041382)
+    invalid = [
+        hit("score missing"),
+        hit("string score", score="9.0"),
+        hit("nonfinite score", score=float("nan")),
+        hit("boolean score", score=True),
+    ]
+    rag = RagService(
+        IndexStub([low, *invalid, positive]),
+        Config({"rag.min_reranker_score": "0"}),
+    )
+    context = await rag.prepare_async(PUBLIC, "چند روز کاری؟")
+    assert [source["document_id"] for source in context.sources] == [positive["document_id"]]
+    assert "دو روز کاری" in context.evidence
+    assert "سند نامرتبط" not in context.evidence
+    # With the gate disabled, the existing retrieval contract remains unchanged.
+    legacy = await RagService(IndexStub([low]), Config()).prepare_async(PUBLIC, "سؤال")
+    assert len(legacy.sources) == 1
+
+
+@pytest.mark.asyncio
+async def test_experimental_rag_score_gate_skips_llm_when_all_hits_are_irrelevant():
+    provider, conversations = Provider(), Conversations()
+    rag = RagService(
+        IndexStub([hit("سند مرتبط با وظایف", score=-2.24483633041382)]),
+        Config({"rag.min_reranker_score": 0}),
+    )
+    chat = ChatService(provider, Config(), conversations, ScenarioRouterService(), rag, None)
+    conv_id, message_id = await chat.start_async("سؤال نامرتبط", PUBLIC, None, "knowledge_qa")
+    events = [event async for event in chat.stream_async(
+        "سؤال نامرتبط", uuid4(), UUID(message_id), UUID(conv_id), PUBLIC, "knowledge_qa",
+    )]
+    assert [event.name for event in events] == ["message_start", "delta", "message_end"]
+    assert events[1].payload["text"] == RagService.INSUFFICIENT_MESSAGE
+    assert events[-1].payload["response_type"] == "insufficient_evidence"
+    assert provider.requests == []
+    assert conversations.saved == [("completed", RagService.INSUFFICIENT_MESSAGE)]
+
+
+@pytest.mark.parametrize("invalid", ["not-a-number", "NaN", "Infinity", float("-inf"), True])
+def test_experimental_rag_score_gate_rejects_invalid_config(invalid):
+    with pytest.raises(ValueError, match="rag.min_reranker_score"):
+        RagService(IndexStub(), Config({"rag.min_reranker_score": invalid}))

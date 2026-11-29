@@ -208,3 +208,53 @@ Benchmark دوم ۸ درخواست موفق HTTP با `0 failed` ثبت کرد؛
 **نتیجه پذیرش:** `Qwen3-1.7B-Q4_K_M` به‌عنوان Baseline سبکِ قابل‌اجرا تأیید شده است، اما کیفیت فارسی و پیروی از دستور آن برای پذیرش Product **هنوز تأیید نشده** است. عدم افشای رمز در تنها یک Prompt آزمون امنیت Production نیست؛ Identity، Permissions و Tool Allowlist باید همچنان در Backend مستقل از مدل enforce شوند. تصمیمی برای تعویض مدل یا تغییر تنظیمات Production اتخاذ نشده است. مقایسه جداگانه `Qwen3-4B-Instruct-2507` تنها در صورت وجود واقعی GGUF و فضای RAM کافی و به‌صورت سریالی، با همان Promptها و ارزیابی انسانی انجام می‌شود. همچنین کیفیت پاسخ در سناریوهای RAG/Agent دارای شواهد و مجوز باید جداگانه آزمایش شود.
 
 دو فایل `stage9-llm-1p7b-authenticated.json` و `stage9-llm-1p7b-256-analysis.json` در ریشه پروژه با الگوی `/stage9-llm-*.json` نادیده گرفته می‌شوند؛ پس از Pull، `git status --short` روی Windows بدون تغییر گزارش شده است. این فایل‌ها باید در سیستم محلی حفظ شوند و در Commit یا Pull دخالت نکنند.
+
+## Experimental RAG relevance gate — 2026-11-29
+
+Real Windows CPU observations from the existing isolated Stage 5 corpus
+(`stage5-fa-benchmark`, 10 synthetic public documents):
+
+- All 20 Stage 9 positive questions retrieved the expected document at rank 1;
+  top-1 reranker scores ranged from **2.698693** to **8.632486**.
+- The two negative controls returned unrelated nearest-neighbor hits with
+  top-1 scores **-5.807348** (real bank account) and **-2.244836** (real secret code).
+  The positive/negative gap in this *small, reused* fixture is **4.943530**.
+- Live Chat/RAG/SSE completed for both HR leave questions, with grounded answers
+  and correct document IDs (113.09 s and 79.28 s). The first negative-control
+  Chat request also completed (94.92 s) but generated an unsupported answer
+  from an unrelated task-escalation source: **grounding failed**.
+- A raw reranker score is NOT a calibrated probability, nor semantic entailment.
+  Two negative examples cannot establish a safe universal production cutoff.
+
+For controlled evaluation, `rag.min_reranker_score` is now an **opt-in** finite
+numeric floor applied to already-authorized reranked evidence by `RagService`.
+The default `null`/empty environment value leaves Chat, Knowledge Search, and
+Production behavior unchanged. When enabled, hits with missing, nonnumeric or
+nonfinite scores are rejected. When no hits survive, Chat emits
+`insufficient_evidence` without invoking the generative LLM; the existing
+identity, SQL, version, and tenant checks remain upstream and unchanged.
+This is **not a complete hallucination prevention or citation entailment check**.
+
+On the Windows isolated synthetic stack only, set
+`$env:CHATBOT_RAG_MIN_RERANK_SCORE = '0'` in the same PowerShell session that
+holds the established Stage 5 isolated Compose port, storage, and rerank budget
+overrides. Verify `docker compose --project-name stage5-fa-benchmark config --quiet`
+and the existing localhost port mapping, then apply:
+
+```powershell
+docker compose --project-name stage5-fa-benchmark up -d --build --no-deps --force-recreate --wait app
+docker compose --project-name stage5-fa-benchmark exec -T app python -m alembic -c src/infrastructure/alembic/alembic.ini current
+```
+
+Do not reset DB/Qdrant volumes or change real tenant data. Re-test the two HR
+leave questions and both negative controls via
+`scripts/test-chat-stream.ps1 -ApiUrl http://127.0.0.1:18010/api/v1/chat/stream -Scenario knowledge_qa -Question $Question`.
+The expected experimental control outcome is `insufficient_evidence` and no
+`sources` event; this **requires actual Windows verification**.
+Test additional independent Persian positive/negative/ambiguous queries and
+other reranker models before considering any production threshold. To turn
+the experiment off, remove the PowerShell override and recreate only the
+isolated `app` (with the same Compose project/ports/storage).
+
+**Stage 9 remains partial**: broader grounding, safe abstention calibration,
+per-stage latency, Agent E2E, and CI/Windows revalidation are open.

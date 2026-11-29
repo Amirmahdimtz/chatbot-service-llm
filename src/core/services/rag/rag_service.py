@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 import re
 from uuid import UUID
 
@@ -62,6 +63,21 @@ class RagService:
         self._index = knowledge_index_service
         self._budget = int(config_reader.get("rag.context_token_budget", 512))
         self._max_sources = int(config_reader.get("rag.max_sources", 3))
+        # Opt-in experimental score gate. Defaults to legacy behavior until
+        # independent, model-specific relevance calibration is validated.
+        raw_minimum = config_reader.get("rag.min_reranker_score")
+        self._minimum_reranker_score: float | None = None
+        if raw_minimum is not None and str(raw_minimum).strip():
+            message = "rag.min_reranker_score must be a finite number"
+            if isinstance(raw_minimum, bool):
+                raise ValueError(message)
+            try:
+                minimum = float(raw_minimum)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(message) from exc
+            if not math.isfinite(minimum):
+                raise ValueError(message)
+            self._minimum_reranker_score = minimum
         if not 128 <= self._budget <= 4096:
             raise ValueError("rag.context_token_budget must be between 128 and 4096")
         if not 1 <= self._max_sources <= 10:
@@ -82,6 +98,11 @@ class RagService:
             if len(sources) >= self._max_sources or remaining < 80:
                 break
             try:
+                if self._minimum_reranker_score is not None:
+                    score = result.get("score")
+                    if (type(score) not in (int, float) or not math.isfinite(score)
+                            or score < self._minimum_reranker_score):
+                        continue
                 document_id = str(UUID(str(result["document_id"])))
                 chunk_id = str(UUID(str(result["chunk_id"])))
                 version = result["version"]

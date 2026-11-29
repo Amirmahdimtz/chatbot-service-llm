@@ -53,6 +53,8 @@ auth:
 rag:
   context_token_budget: 512
   max_sources: 3
+  # Experimental; null retains the original evidence-selection behavior.
+  min_reranker_score: null
 
 agent:
   max_steps: 4

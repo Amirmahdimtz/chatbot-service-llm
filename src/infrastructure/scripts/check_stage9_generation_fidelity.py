@@ -1,0 +1,216 @@
+"""Read-only, synthetic Stage 9 experiment isolating local LLM answer fidelity.
+
+No database, Qdrant or SSE/API writes. Never point this probe at a remote model
+or use it with non-fixture questions and documents.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import statistics
+import sys
+from time import perf_counter
+from urllib.parse import urlsplit
+from uuid import NAMESPACE_DNS, uuid5
+
+from src.core.services.chat.chat_identity_service import ChatIdentity
+from src.core.services.rag.rag_service import RagService
+from src.infrastructure.providers.llm.llama_cpp_provider import LlamaCppProvider, LlmStreamError
+from src.infrastructure.utils.config_reader import ConfigReader
+
+
+ROOT = Path(__file__).resolve().parents[3]
+FIXTURE_PATH = ROOT / "benchmarks" / "stage5_fa_fixture.json"
+DATASET_PATH = ROOT / "benchmarks" / "stage9_rag_qa_fa.json"
+CASE_PATTERNS = {
+    "hr-leave-2": re.compile(r"(?:دو|2|۲)\s+روز\s+کاری"),
+    "task-assignment-2": re.compile(r"کم\s*،\s*متوسط\s*(?:یا|و)\s*زیاد"),
+}
+VERBATIM_PROMPT_ADDITION = (
+    " When the evidence explicitly contains a number, quantity or duration "
+    "needed to answer the question, copy the complete quantity verbatim from "
+    "that evidence. Never change, guess, omit or round a number or its unit."
+)
+
+
+class ProbeError(RuntimeError):
+    """A sanitized diagnostic error: no credentials or provider bodies."""
+
+
+class SyntheticIndex:
+    def __init__(self, document: dict):
+        self._document = document
+
+    async def retrieve_async(self, identity: ChatIdentity, query: str) -> list[dict]:
+        if identity.audience != "public" or identity.tenant_id is not None:
+            raise ProbeError("Synthetic public audience required")
+        key = self._document["key"]
+        return [{
+            "document_id": str(uuid5(NAMESPACE_DNS, "stage9-synthetic-doc-" + key)),
+            "chunk_id": str(uuid5(NAMESPACE_DNS, "stage9-synthetic-chunk-" + key)),
+            "version": 1,
+            "title": "FA-BENCH-direct-generation-" + key,
+            "text": self._document["text"],
+            "source_location": {"section": "text"},
+            "score": 5.0,
+        }]
+
+
+def load_case(case_id: str) -> tuple[dict, dict]:
+    if case_id not in CASE_PATTERNS:
+        raise ProbeError("Unsupported synthetic Stage 9 case")
+    try:
+        fixture = json.loads(FIXTURE_PATH.read_text(encoding="utf-8-sig"))
+        dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, UnicodeError) as exc:
+        raise ProbeError("Unable to read committed synthetic fixture") from exc
+    if (fixture.get("schema_version") != 1
+            or dataset.get("schema_version") != 1
+            or dataset.get("source_fixture") != FIXTURE_PATH.name
+            or not isinstance(fixture.get("documents"), list)
+            or len(fixture["documents"]) != 10):
+        raise ProbeError("Unexpected synthetic fixture schema")
+    selected = [row for row in dataset.get("cases", []) if row.get("id") == case_id]
+    if len(selected) != 1:
+        raise ProbeError("Synthetic case must be unique")
+    case = selected[0]
+    document = [row for row in fixture["documents"] if row.get("key") == case.get("source_key")]
+    if len(document) != 1:
+        raise ProbeError("Synthetic source must be unique")
+    doc = document[0]
+    if (not isinstance(case.get("question"), str)
+            or not isinstance(case.get("reference_answer"), str)
+            or case["reference_answer"] not in doc.get("text", "")):
+        raise ProbeError("Expected answer not found in synthetic source")
+    return case, doc
+
+
+def check_environment(environment: dict[str, str], config: ConfigReader) -> None:
+    if (environment.get("ENV_TYPE", "").lower() != "development"
+            or environment.get("CHATBOT_STAGE9_GENERATION_PROBE") != "1"):
+        raise ProbeError("Explicit isolated development mode is required")
+    endpoint = config.get("llm.base_url", "")
+    try:
+        url = urlsplit(endpoint)
+        if (url.scheme != "http" or url.hostname not in ("127.0.0.1", "localhost")
+                or not 1 <= (url.port or 0) <= 65535
+                or url.username or url.password or url.query or url.fragment
+                or url.path not in ("", "/")):
+            raise ProbeError("Only a loopback llama.cpp endpoint is permitted")
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ProbeError("Invalid local llama.cpp URL") from exc
+
+
+async def prepare_synthetic_context(case: dict, document: dict, config: ConfigReader):
+    rag = RagService(SyntheticIndex(document), config)
+    identity = ChatIdentity("stage9-synthetic-public", "public")
+    context = await rag.prepare_async(identity, case["question"])
+    if (len(context.sources) != 1
+            or case["reference_answer"] not in context.evidence):
+        raise ProbeError("Synthetic evidence lost the reference answer")
+    return rag.SYSTEM_PROMPT, context.evidence
+
+
+async def measure_async(provider, case_id: str, question: str,
+                        system_prompt: str, evidence: str, variant: str, trial: int) -> dict:
+    started = perf_counter()
+    first_delta = None
+    fragments = []
+    error_code = None
+    try:
+        async for text in provider.stream_chat_async(
+            question, history=[], system_prompt=system_prompt, evidence=evidence,
+        ):
+            if first_delta is None:
+                first_delta = round((perf_counter() - started) * 1000, 2)
+            fragments.append(text)
+    except LlmStreamError as exc:
+        error_code = exc.code
+    answer = "".join(fragments)
+    return {
+        "case_id": case_id, "variant": variant, "trial": trial,
+        "expected_factual_span_present": bool(CASE_PATTERNS[case_id].search(answer)),
+        "first_delta_ms": first_delta,
+        "total_ms": round((perf_counter() - started) * 1000, 2),
+        "status": "completed" if error_code is None else error_code,
+        "answer": answer,
+    }
+
+
+async def run_async(case_id: str, trials: int, config: ConfigReader) -> dict:
+    case, document = load_case(case_id)
+    system_prompt, evidence = await prepare_synthetic_context(case, document, config)
+    provider = LlamaCppProvider(config)
+    rows = []
+    # Alternate conditions to reduce first-request bias.
+    for trial in range(1, trials + 1):
+        for variant in (("baseline", "exact_quantity") if trial % 2 else
+                        ("exact_quantity", "baseline")):
+            prompt = (system_prompt if variant == "baseline"
+                      else system_prompt + VERBATIM_PROMPT_ADDITION)
+            row = await measure_async(provider, case_id, case["question"],
+                                      prompt, evidence, variant, trial)
+            rows.append(row)
+            print(
+                f"{case_id} {variant} trial={trial} status={row['status']} "
+                f"fact={row['expected_factual_span_present']} "
+                f"first_ms={row['first_delta_ms']} total_ms={row['total_ms']}",
+                flush=True,
+            )
+    summary = {}
+    for variant in ("baseline", "exact_quantity"):
+        samples = [row for row in rows if row["variant"] == variant]
+        summary[variant] = {
+            "factual_span_passes": sum(
+                row["status"] == "completed" and row["expected_factual_span_present"]
+                for row in samples
+            ),
+            "trials": len(samples),
+            "median_total_ms": round(statistics.median(
+                row["total_ms"] for row in samples
+            ), 2),
+        }
+    return {
+        "schema_version": 1,
+        "benchmark": "stage9-direct-llama-fidelity",
+        "case_id": case_id,
+        "source": "committed_synthetic_fixture_only",
+        "evidence_sha256": hashlib.sha256(evidence.encode("utf-8")).hexdigest(),
+        "temperature_override": config.get("llm.temperature"),
+        "measurements": rows,
+        "summary": summary,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case-id", choices=tuple(CASE_PATTERNS), default="hr-leave-2")
+    parser.add_argument("--trials", type=int, default=2)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if not 1 <= args.trials <= 4:
+            raise ProbeError("Trials must be between one and four")
+        if not args.output.parent.is_dir() or args.output.exists():
+            raise ProbeError("Report directory missing or output already exists")
+        config = ConfigReader()
+        check_environment(os.environ, config)
+        result = asyncio.run(run_async(args.case_id, args.trials, config))
+        with args.output.open("x", encoding="utf-8") as f:
+            json.dump(result, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        print(f"Report: {args.output}", flush=True)
+        return 0
+    except (ProbeError, ValueError, OSError) as exc:
+        print(f"Stage 9 direct generation probe failed: {type(exc).__name__}",
+              file=sys.stderr, flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

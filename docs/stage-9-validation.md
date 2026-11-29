@@ -642,3 +642,74 @@ observed short answer was caused by `finish_reason=length`, and
 **not** a semantic verifier for missing numerals. Further Windows
 measurement is required to distinguish upstream token-limit stops
 from model-generated short or factually incomplete replies.
+
+### 2026-11-29: baseline 5/5 numeric answer instability confirmed after finish-reason fix
+
+Latest real Windows SSE run on `f64ed3529cb4fbe106c41bac12c36f12e71b334b`: the isolated app rebuilt and was healthy;
+the four targeted Stage 3/6 pytest files produced `56 passed, 1 warning`.
+With budget=5, final=5, experimental threshold=0 and temperature unset,
+`hr-leave-2` returned the correct source in both trials.
+Trial 1 answered with `دو روز کاری` and passed the exact required-fact guard
+(source 44.55s, first delta 44.86s, end 54.10s).
+Trial 2 answered `1 روز کاری قبل از شروع` and failed the required-fact guard
+(source 37.13s, first delta 37.43s, end 39.57s).
+Both events ended `completed` / `rag_generated`, with no `OUTPUT_LIMIT` error.
+Thus these runs do not provide evidence of an explicit upstream token-limit stop.
+Numeric fidelity remains a generation-quality problem; neither RRF nor
+the ten-document synthetic corpus explains a one-versus-two contradiction.
+
+The new **read-only direct generator probe**
+`src/infrastructure/scripts/check_stage9_generation_fidelity.py`
+runs only in explicitly marked development mode, only against an HTTP
+loopback llama.cpp endpoint, and only with the committed Stage 5/9 synthetic
+`hr-leave-2` or `task-assignment-2` question and matching document.
+It constructs the same RAG citation/evidence wrapper and system prompt
+using `RagService`, but bypasses Qdrant, Embedding, Reranking, HTTP chat
+controller and database. No data or runtime settings are modified.
+
+Each trial alternates the **unaltered production RAG prompt** and a
+diagnostic variant that explicitly asks to preserve exact source
+quantities. This isolates whether a prompt-level quantity instruction
+changes numeric fidelity without modifying the deployed RAG prompt.
+Each result includes full synthetic response, factual-span match,
+first-token latency, full completion latency, and an explicit model error
+code if any. The report is UTF-8 and written without overwriting.
+The expected-fact check does not certify general accuracy, and
+direct prompt results do not establish behavior of the entire SSE path.
+
+Windows PowerShell (activate existing `.venv`, use original model on
+127.0.0.1:8080; do not recreate Docker containers):
+
+```powershell
+Set-Location 'D:\chatbot-service-llm'
+if (git status --porcelain) { throw 'Review local changes before pulling' }
+git pull --ff-only origin main
+if ($LASTEXITCODE -ne 0) { throw 'Pull failed' }
+$env:ENV_TYPE = 'development'
+$env:CHATBOT_STAGE9_GENERATION_PROBE = '1'
+$env:CHATBOT_LLM_BASE_URL = 'http://127.0.0.1:8080'
+Remove-Item Env:CHATBOT_LLM_TEMPERATURE -ErrorAction SilentlyContinue
+$Line = Get-Content '.env' | Where-Object { $_ -match '^CHATBOT_LLM_API_KEY=' } | Select-Object -First 1
+if ($Line) {
+    $LocalKey = ($Line -split '=', 2)[1].Trim().Trim('"', "'")
+    if ($LocalKey) { $env:CHATBOT_LLM_API_KEY = $LocalKey }
+}
+try {
+    python -m pytest -q tests/test_stage9_generation_fidelity.py
+    if ($LASTEXITCODE -ne 0) { throw 'Probe tests failed' }
+    $Output = 'D:\chatbot-stage9-results\stage9-direct-generator-20261129.json'
+    if (Test-Path -LiteralPath $Output) { throw 'Choose a new output filename' }
+    python -m src.infrastructure.scripts.check_stage9_generation_fidelity --case-id hr-leave-2 --trials 2 --output $Output
+    if ($LASTEXITCODE -ne 0) { throw 'Probe failed' }
+}
+finally {
+    Remove-Item Env:CHATBOT_STAGE9_GENERATION_PROBE, Env:CHATBOT_LLM_API_KEY -ErrorAction SilentlyContinue
+    Remove-Variable LocalKey, Line -ErrorAction SilentlyContinue
+}
+```
+
+Report interpretation: if baseline repeatedly fails without Qdrant,
+direct generation confirms the model/prompt path can omit numeric facts.
+An improvement with the exact-quantity variant is a hypothesis to
+validate on additional positive/negative cases before production adoption.
+Do not apply it to the API based on two direct trials alone.

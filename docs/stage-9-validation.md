@@ -312,7 +312,7 @@ generation load; the tool does **not** prove causality or select new
 reranker thresholds. `rag.min_reranker_score` is applied only later in
 `RagService`, not to this raw Retrieval profiling path.
 
-**No Windows segment timing has yet been measured. Stage 9 remains partial.**
+**Windows segment timing is now measured:** two real queries attributed 83–91% of retrieval wall-clock time to Reranking, followed by Embedding. Stage 9 remains partial.
 
 ### Stage 9 CLI-only candidate-budget A/B probe — 2026-11-29
 
@@ -357,3 +357,44 @@ foreach ($Budget in @(5, 3)) {
     --rerank-candidates $Budget --runs 1
 }
 ```
+
+### Stage 9 full Persian candidate-budget A/B suite — 2026-11-29
+
+Real Windows three-case A/B with 5 vs 3 candidates:
+- hr-leave-2: 31.81s vs 21.58s; correct Top-1 and raw score 5.7466 preserved.
+- task-assignment-2: 23.37s vs 14.39s; correct Top-1 and raw score 2.6987 preserved.
+- negative_secret: 40.30s vs 17.70s; top score -2.2448 preserved.
+Each combination was measured once. These are directional measurements, not evidence of production-grade recall or latency.
+
+The read-only host CLI `src/infrastructure/scripts/benchmark_stage9_candidate_ab.py` measures all twenty dataset positives and two negative controls under candidate budgets 5 and 3 in alternating order (44 real isolated retrieval calls). It uses the existing guarded `profile_stage9_retrieval.py`, verifies the SHA-256 of the Stage 5 fixture and matching full isolated report, and checks each in-container result's identity, effective budget and ten-document synthetic corpus.
+
+The CLI modifies no FastAPI setting, SQL/vector record, source, model runtime, or other Docker Compose project. The exact Compose project is `stage5-fa-benchmark`. Its report includes only case identifiers, expected document ranks, exact reference-substring presence, numerical raw scores, count of hits passing a hypothetical score threshold of zero, and timing measurements—not text, credentials or knowledge contents. `candidate_3_quality_accepted` is an isolated-dataset heuristic and never an automatic authorization to change Production.
+
+PowerShell from the Windows repository and existing activated venv:
+
+```powershell
+Set-Location 'D:\chatbot-service-llm'
+if (git status --porcelain) { throw 'Review local changes before pulling' }
+git pull --ff-only origin main
+if ($LASTEXITCODE -ne 0) { throw 'Pull failed' }
+$Project = 'stage5-fa-benchmark'
+$env:CHATBOT_APP_PORT = '18010'
+$env:POSTGRES_HOST_PORT = '15442'
+$env:QDRANT_HOST_PORT = '16343'
+$env:CHATBOT_STORAGE_HOST_PATH = 'D:\chatbot-stage5-fa-storage'
+$env:CHATBOT_RERANK_CANDIDATES = '5'
+$env:CHATBOT_RAG_MIN_RERANK_SCORE = '0'
+$env:CHATBOT_PIP_INDEX_URL = 'https://mirror-pypi.runflare.com/simple/'
+docker compose --project-name $Project up -d --build --no-deps --force-recreate --wait app
+if ($LASTEXITCODE -ne 0) { throw 'Isolated app build failed' }
+python -m pytest -q tests/test_stage9_retrieval_profile.py tests/test_stage9_candidate_ab.py
+if ($LASTEXITCODE -ne 0) { throw 'Profiler/benchmark unit tests failed' }
+$Output = 'D:\chatbot-stage9-results\stage9-ab-full-20261129.json'
+if (Test-Path -LiteralPath $Output) { throw 'Choose a new output path' }
+python -m src.infrastructure.scripts.benchmark_stage9_candidate_ab --output $Output
+if ($LASTEXITCODE -ne 0) { throw 'Real A/B benchmark failed' }
+```
+
+Defaults assume the unchanged local full Stage 5 report at `benchmarks/results/fa20261114125025-full.json` and the corresponding tracked fixture. Specify `--stage5-report` for a different matching report. The output directory must already exist; output is opened in exclusive-create mode, and interrupted runs have no resumable partial report. `recall_at_budget` and `mrr_at_budget` reflect the number of results available at each candidate budget, not a fixed five-result comparison. Reranker score 0 remains an opt-in experimental gate, not a calibrated probability or Production policy.
+
+**A real full-corpus comparison has not yet been executed on Windows. Stage 9 remains partial.**

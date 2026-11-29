@@ -7,7 +7,8 @@ import importlib
 import inspect
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi.security import HTTPBearer
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from uuid import uuid4
@@ -58,6 +59,14 @@ class WebService:
                 headers={"X-Request-ID": request_id},
             )
 
+        # Documentation-only declaration: the existing ChatIdentityService still
+        # verifies the token and permissions. auto_error=False ensures that API
+        # error status and sanitized messages continue to come from Controllers.
+        swagger_bearer = HTTPBearer(
+            auto_error=False,
+            scheme_name="ChatBearer",
+            description="Use the development API bearer token. Not the llama.cpp model key.",
+        )
         application_root = Path(__file__).resolve().parent
         api_prefix = self._config_reader.get_api_prefix()
         for feature_dir in sorted(application_root.iterdir()):
@@ -79,7 +88,13 @@ class WebService:
                 router = controller.api()
                 if not isinstance(router, APIRouter):
                     raise ControllerDiscoveryError(f"{module_name}.api() must return APIRouter")
-                app.include_router(router, prefix=f"{api_prefix}/{feature_dir.name}")
+                # FastAPI exposes an Authorize control in Swagger for these routes.
+                # Keep /health public; this dependency is not an auth bypass.
+                app.include_router(
+                    router,
+                    prefix=f"{api_prefix}/{feature_dir.name}",
+                    dependencies=([Depends(swagger_bearer)] if feature_dir.name != "health" else []),
+                )
             except Exception as exc:
                 raise ControllerDiscoveryError(f"Failed loading {module_name}: {exc}") from exc
         return app

@@ -1,5 +1,7 @@
 # chatbot-service-llm
 
+Stage 9 [Swagger UI manual testing runbook](docs/stage-9-swagger-manual-tests.md) documents local Bearer authorization and safe, synthetic API probes.
+
 Stage 9 **software acceptance completed** on 2026-11-29: [synthetic seven-scenario suite and validation runbook](docs/stage-9-validation.md), plus the [verified Windows/CI acceptance evidence and deployment-risk checklist](docs/stage-9-acceptance.md). Backend and SSE validation are independent from the local 1.7B model's known answer-quality and CPU latency limitations; passing tests and CI is **not** model/Production certification. No new endpoints or migrations were needed.
 
 Stage 5 implements real ingestion of seven document formats, scoped Qdrant hybrid retrieval and local reranking. See the [Stage 5 ingestion runbook](docs/stage-5-ingestion-retrieval.md) and the [reproducible Persian retrieval benchmark](docs/stage-5-benchmark-fa.md). Actual Persian quality and CPU performance must be measured on Windows before final Stage 5 acceptance.

@@ -461,3 +461,44 @@ $env:CHATBOT_RERANK_CANDIDATES = '5'
 $env:CHATBOT_RETRIEVAL_FINAL = '5'
 docker compose --project-name $Project up -d --no-deps --force-recreate --wait app
 ```
+
+### 2026-11-29: Stage 9 actual budget-3 SSE findings
+
+Four live isolated Windows SSE checks were executed with
+`CHATBOT_RERANK_CANDIDATES=3`, `CHATBOT_RETRIEVAL_FINAL=3`,
+and experimental `CHATBOT_RAG_MIN_RERANK_SCORE=0`:
+
+- `hr-leave-2`: HTTP 200, correct `hr-leave` source and grounded answer,
+  `rag_generated`, sources at 24.37s, first delta 38.90s, end 48.09s.
+- `task-assignment-2`: HTTP 200, correct `task-assignment` source,
+  `rag_generated`, sources at 9.40s, first delta 48.56s, end 90.62s.
+  **Generated content did not meet answer-quality criteria**: the model
+  first claimed the question could not be answered comprehensively,
+  then listed the correct levels (low/medium/high), repeated unrelated
+  task-owner facts and the question. Citation and transport completion
+  therefore did not imply answer correctness.
+- `negative_1`: no citations and `insufficient_evidence`, ended 18.29s.
+- `negative_2`: no citations and `insufficient_evidence`, ended 28.69s.
+
+The final isolated app container was recreated with
+`CHATBOT_RERANK_CANDIDATES=5` and `CHATBOT_RETRIEVAL_FINAL=5`, and Docker
+reported `Healthy`; effective runtime values after restoration still
+require a separate explicit configuration check.
+
+Code inspection localized the failing case to **generation behavior**:
+the expected source and reference span were found by retrieval and
+passed through `RagService` to the model; the streaming controller
+forwards generated tokens without post-generation semantic verification.
+The original RAG prompt did not explicitly require concise direct answers
+when sufficient evidence was present. A minimal RAG-only prompt update now
+asks the generator to list only supported facts in one short Persian
+sentence when evidence fully answers the question, avoiding unsupported
+refusal prefaces and tangents. This is a controlled mitigation hypothesis,
+not a proven root-cause explanation or guaranteed hallucination blocker.
+Existing authorization, source handling, optional score gate, model
+runtime, default rerank budget and data remain unchanged.
+
+**Acceptance remains open** until the isolated live SSE response for
+`task-assignment-2` is rechecked for concise correct categories, absence
+of contradictory refusal, valid source, and latency. Other E2E/security
+and independent production calibration are still outstanding.

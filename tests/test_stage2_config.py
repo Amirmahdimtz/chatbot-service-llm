@@ -39,3 +39,11 @@ def test_production_external_endpoints_fail_closed_without_overrides(monkeypatch
     assert config.get("vector.url") == ""
     assert config.get("llm.base_url") == ""
     assert config.get("database.url") == ""
+
+
+def test_optional_llm_temperature_environment_override_preserves_unset(monkeypatch):
+    monkeypatch.setenv('ENV_TYPE', 'development')
+    monkeypatch.delenv('CHATBOT_LLM_TEMPERATURE', raising=False)
+    assert ConfigReader().get('llm.temperature') is None
+    monkeypatch.setenv('CHATBOT_LLM_TEMPERATURE', '0')
+    assert ConfigReader().get('llm.temperature') == '0'

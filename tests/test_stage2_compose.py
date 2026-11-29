@@ -87,3 +87,10 @@ def test_stage9_final_budget_compose_override_preserves_default():
         (ROOT / 'src/host/res/appsettings.development.yaml').read_text(encoding='utf-8')
     )
     assert development['retrieval']['final'] == 5
+
+
+def test_stage9_optional_llm_temperature_compose_default_unset():
+    compose = yaml.safe_load((ROOT / 'compose.yaml').read_text(encoding='utf-8'))
+    assert compose["services"]["app"]["environment"]["CHATBOT_LLM_TEMPERATURE"] == "${CHATBOT_LLM_TEMPERATURE:-}"
+    example = (ROOT / '.env.example').read_text(encoding='utf-8')
+    assert '# CHATBOT_LLM_TEMPERATURE=0' in example

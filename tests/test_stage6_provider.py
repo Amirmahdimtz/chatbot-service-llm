@@ -49,3 +49,50 @@ async def test_rag_message_roles_are_structured_and_cannot_be_promoted(monkeypat
     assert body["messages"][-1]["content"] == "سؤال فارسی"
     assert body["chat_template_kwargs"] == {"enable_thinking": False}
     assert "tools" not in body
+    assert "temperature" not in body
+
+
+class TemperatureConfig:
+    def __init__(self, value):
+        self.value = value
+
+    def get(self, key, default=None):
+        return {
+            'llm.base_url': 'http://localhost:8080',
+            'llm.enable_thinking': False,
+            'llm.temperature': self.value,
+        }.get(key, default)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('configured,expected', [(None, None), ('', None), ('0', 0.0), ('0.65', 0.65)])
+async def test_optional_llm_streaming_temperature_payload(monkeypatch, configured, expected):
+    original = httpx.AsyncClient
+    observed = []
+
+    def handler(request):
+        observed.append(json.loads(request.content))
+        return httpx.Response(200, text=(
+            'data: {"choices":[{"delta":{"content":"پاسخ آزمایشی"}}]}\n\n'
+            'data: [DONE]\n\n'
+        ))
+
+    monkeypatch.setattr(llama_cpp_provider.httpx, 'AsyncClient',
+                        lambda **kw: original(transport=httpx.MockTransport(handler), **kw))
+    answer = [x async for x in LlamaCppProvider(TemperatureConfig(configured)).stream_chat_async(
+        'پرسش', evidence='داده ساختگی', system_prompt='پاسخ کوتاه مستند',
+    )]
+    assert answer == ['پاسخ آزمایشی']
+    assert len(observed) == 1
+    if expected is None:
+        assert 'temperature' not in observed[0]
+    else:
+        assert observed[0]['temperature'] == expected
+    assert observed[0]['messages'][-2]['role'] == 'user'
+    assert observed[0]['messages'][-1]['content'] == 'پرسش'
+
+
+@pytest.mark.parametrize('invalid', [True, 'nan', 'inf', '-0.1', '2.1', 'invalid'])
+def test_optional_llm_temperature_rejects_invalid_settings(invalid):
+    with pytest.raises(ValueError, match='llm.temperature'):
+        LlamaCppProvider(TemperatureConfig(invalid))

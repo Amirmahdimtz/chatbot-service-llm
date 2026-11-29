@@ -502,3 +502,51 @@ runtime, default rerank budget and data remain unchanged.
 `task-assignment-2` is rechecked for concise correct categories, absence
 of contradictory refusal, valid source, and latency. Other E2E/security
 and independent production calibration are still outstanding.
+
+### 2026-11-29: follow-up SSE after RAG prompt update and optional sampling trial
+
+Actual Windows run with commit `f92cc99c9b886750f1e8d09a27ef99f317150ee4`,
+budget 3, final 3, raw score gate 0:
+
+- `task-assignment-2`: correct authorized source at 7.89s; first
+  generated delta 58.82s; end 73.10s (`rag_generated`). Output listed
+  all three correct categories `کم، متوسط یا زیاد`, and no longer
+  prefaced the answer with an unsupported refusal. It still included
+  the unrelated (but sourced) single-owner rule.
+- `hr-leave-2`: correct source at 17.79s; first delta 47.45s;
+  end 54.70s (`rag_generated`). Actual final Persian sentence:
+  `روزهای کاری قبل از شروع مرخصی درخواست باید 2 روز بافته شود.`
+  The sentence is malformed and fails answer quality despite containing
+  the numeral 2; transport/citation completion is not semantic success.
+- The isolated app baseline was restored, and actual in-container
+  runtime configuration was explicitly verified: `5 5 0`.
+
+Neither retrieval (correct source and exact reference answer span) nor
+the local RAG threshold can explain this particular malformed output.
+The available sample cannot attribute it conclusively to sampling,
+prompt formulation, model capacity or CPU contention; the next step is
+a controlled local generation comparison rather than another blind
+prompt change. No change to default rerank/final budgets is approved.
+
+`LlamaCppProvider` now supports optional `llm.temperature` via
+`CHATBOT_LLM_TEMPERATURE` and Compose pass-through. Default/unset/empty
+preserves the prior request payload (no `temperature` field). When explicitly
+set to `0`, the streaming request carries `temperature: 0.0`; JSON-agent
+completion behavior stays unchanged. Input must be a finite value
+between 0 and 2. This is a **synthetic isolated diagnostic**, not an
+assertion that zero-temperature sampling guarantees Persian correctness,
+determinism on all hardware, or Production fitness.
+
+To compare with the same RAG prompt and documents, set
+`CHATBOT_RERANK_CANDIDATES=3`, `CHATBOT_RETRIEVAL_FINAL=3`,
+`CHATBOT_RAG_MIN_RERANK_SCORE=0`, and `CHATBOT_LLM_TEMPERATURE=0`
+only in the isolated Compose project `stage5-fa-benchmark`.
+Execute `hr-leave-2` and `task-assignment-2` using
+`scripts/test-chat-stream.ps1`. Confirm correct `sources`, readable
+and exact factual answers, source-to-first-delta latency and `message_end`.
+Afterward restore the isolated 5/5 configuration and unset the
+temperature override; verify resulting values inside the app.
+
+**Stage 9 remains partial:** full synthetic Retrieval A/B passed,
+negative-control SSE passed, but generated-answer stability and CPU
+time-to-first-token have not met final acceptance criteria.

@@ -161,7 +161,7 @@ async def test_rag_chat_streams_sources_before_deltas_and_persists():
 async def test_insufficient_evidence_bypasses_model_and_is_completed():
     provider, conversations = Provider(), Conversations()
     rag = RagService(IndexStub([]), Config())
-    chat = ChatService(provider, Config(), conversations, ScenarioRouterService(), rag)
+    chat = ChatService(provider, Config(), conversations, ScenarioRouterService(), rag, None)
     events = [x async for x in chat.stream_async("سؤال", uuid4(), uuid4(), uuid4(), PUBLIC, "knowledge_qa")]
     assert [x.name for x in events] == ["message_start", "delta", "message_end"]
     assert events[-1].payload["response_type"] == "insufficient_evidence"

@@ -115,3 +115,31 @@ def test_config_reader_accepts_optional_environment_budget(monkeypatch):
     assert ConfigReader().get("retrieval.rerank_candidates", 20) == "5"
     monkeypatch.delenv("CHATBOT_RERANK_CANDIDATES")
     assert ConfigReader().get("retrieval.rerank_candidates", 20) == 20
+
+
+def test_stage9_final_budget_env_override_is_opt_in_and_valid(monkeypatch):
+    monkeypatch.setenv('ENV_TYPE', 'development')
+    monkeypatch.setenv('CHATBOT_RERANK_CANDIDATES', '3')
+    monkeypatch.setenv('CHATBOT_RETRIEVAL_FINAL', '3')
+    config = ConfigReader()
+    assert config.get('retrieval.rerank_candidates') == '3'
+    assert config.get('retrieval.final') == '3'
+    index, _, _, _ = make_index({
+        'retrieval.rerank_candidates': int(config.get('retrieval.rerank_candidates')),
+        'retrieval.final': int(config.get('retrieval.final')),
+    })
+    assert index._rerank_candidates == index._final == 3
+
+
+def test_stage9_candidate_budget_without_paired_final_still_fails_closed(monkeypatch):
+    monkeypatch.setenv('ENV_TYPE', 'development')
+    monkeypatch.setenv('CHATBOT_RERANK_CANDIDATES', '3')
+    monkeypatch.delenv('CHATBOT_RETRIEVAL_FINAL', raising=False)
+    config = ConfigReader()
+    assert config.get('retrieval.final') == 5
+    with pytest.raises(ValueError, match='Invalid ingestion/retrieval configuration'):
+        make_index({'retrieval.rerank_candidates': 3, 'retrieval.final': 5})
+    monkeypatch.setenv('CHATBOT_RETRIEVAL_FINAL', '0')
+    with pytest.raises(ValueError, match='Invalid ingestion/retrieval configuration'):
+        make_index({'retrieval.rerank_candidates': 3,
+                    'retrieval.final': int(ConfigReader().get('retrieval.final'))})

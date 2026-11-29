@@ -76,3 +76,14 @@ def test_stage5_apt_downloads_are_bounded_and_mirrors_configurable():
     assert "Acquire::https::Timeout=30" in dockerfile
     assert "Acquire::http::Timeout=30" in dockerfile
     assert "trusted=yes" not in dockerfile and "--allow-unauthenticated" not in dockerfile
+
+
+def test_stage9_final_budget_compose_override_preserves_default():
+    compose = yaml.safe_load((ROOT / 'compose.yaml').read_text(encoding='utf-8'))
+    environment = compose['services']['app']['environment']
+    assert environment["CHATBOT_RETRIEVAL_FINAL"] == "${CHATBOT_RETRIEVAL_FINAL:-5}"
+    assert environment["CHATBOT_RERANK_CANDIDATES"] == "${CHATBOT_RERANK_CANDIDATES:-20}"
+    development = yaml.safe_load(
+        (ROOT / 'src/host/res/appsettings.development.yaml').read_text(encoding='utf-8')
+    )
+    assert development['retrieval']['final'] == 5

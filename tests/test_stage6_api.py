@@ -26,6 +26,9 @@ HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 @pytest.fixture
 def app(monkeypatch, tmp_path):
     monkeypatch.setenv("ENV_TYPE", "development")
+    # Legacy API regression uses mock hits without reranker scores.
+    # Isolate it from the opt-in Stage 9 experiment in the parent shell.
+    monkeypatch.delenv("CHATBOT_RAG_MIN_RERANK_SCORE", raising=False)
     monkeypatch.setenv("CHATBOT_DEV_API_TOKEN", TOKEN)
     monkeypatch.setenv("CHATBOT_DATABASE_URL", f"sqlite+aiosqlite:///{(tmp_path / 'stage6.sqlite').as_posix()}")
     install_providers(discover_providers())

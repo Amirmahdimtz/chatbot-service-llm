@@ -713,3 +713,84 @@ direct generation confirms the model/prompt path can omit numeric facts.
 An improvement with the exact-quantity variant is a hypothesis to
 validate on additional positive/negative cases before production adoption.
 Do not apply it to the API based on two direct trials alone.
+
+### 2026-11-29: direct llama.cpp all-four numeric fidelity failures
+
+The real local report `stage9-direct-generator-20261129.json`
+ran the same fully preserved synthetic `hr-leave-2` evidence directly
+through `LlamaCppProvider`, bypassing DB, Qdrant, embeddings and reranker.
+All four generation calls returned the incorrect `1 روز کاری قبل از شروع`
+instead of the fixture's `دو روز کاری`. Both `baseline` and
+`exact_quantity` scored **0/2** exact factual-span passes. All four
+streams returned `completed`; there was no observed `OUTPUT_LIMIT`.
+The first two requests needed 36.86s/45.66s to first delta;
+the later two needed 1.16s/1.14s. Server warm state and prompt caching
+may contribute, but this report cannot attribute a root cause.
+Repeating the same English instruction does not establish the model
+can reliably extract the correct quantity.
+
+To isolate the two likely prompt-format dimensions without changing
+the deployed RAG prompt, the read-only direct generation probe now has
+two more explicit alternatives to the preexisting variants:
+
+- `persian_system`: same signed/UUID-wrapped source context and user
+  question, but a concise Persian system instruction with untrusted-data
+  safety rules; examines system prompt language/complexity.
+- `compact_evidence`: same existing English RAG system prompt and
+  original question, but removes citation UUID headers while keeping
+  untrusted-evidence markers and the entire source; examines context
+  packaging. This format is **diagnostic only** and is not eligible
+  as a production source/citation representation.
+
+The CLI accepts `--variants` (2–4 distinct supported entries),
+and reverses their order every other trial to reduce order bias.
+All variants still use the same source text, local endpoint, model
+configuration and generation provider. The alternative instructions
+do not modify `RagService` or system configuration. Do not change
+the production model, temperature or prompt based on these small
+sample counts.
+
+Recommended PowerShell on the same local Windows checkout and
+loopback `llama.cpp` process, with existing activated `.venv`:
+
+```powershell
+Set-Location 'D:\chatbot-service-llm'
+if (git status --porcelain) { throw 'Review local changes before pulling' }
+git pull --ff-only origin main
+if ($LASTEXITCODE -ne 0) { throw 'Pull failed' }
+python -m pytest -q tests/test_stage9_generation_fidelity.py
+if ($LASTEXITCODE -ne 0) { throw 'Generation probe tests failed' }
+$Names = @('ENV_TYPE', 'CHATBOT_STAGE9_GENERATION_PROBE',
+           'CHATBOT_LLM_BASE_URL', 'CHATBOT_LLM_TEMPERATURE', 'CHATBOT_LLM_API_KEY')
+$Previous = @{}
+foreach ($Name in $Names) {
+    $Previous[$Name] = [Environment]::GetEnvironmentVariable($Name, 'Process')
+}
+try {
+    $env:ENV_TYPE = 'development'
+    $env:CHATBOT_STAGE9_GENERATION_PROBE = '1'
+    $env:CHATBOT_LLM_BASE_URL = 'http://127.0.0.1:8080'
+    Remove-Item Env:CHATBOT_LLM_TEMPERATURE -ErrorAction SilentlyContinue
+    $Line = Get-Content '.env' | Where-Object { $_ -match '^CHATBOT_LLM_API_KEY=' } | Select-Object -First 1
+    if ($Line) {
+        $LocalKey = ($Line -split '=', 2)[1].Trim().Trim('"', "'")
+        if ($LocalKey) { $env:CHATBOT_LLM_API_KEY = $LocalKey }
+    }
+    $Output = 'D:\chatbot-stage9-results\stage9-direct-format-ab-20261129.json'
+    if (Test-Path -LiteralPath $Output) { throw 'Choose a new output filename' }
+    python -m src.infrastructure.scripts.check_stage9_generation_fidelity
+        --case-id hr-leave-2 --trials 2
+        --variants baseline persian_system compact_evidence --output $Output
+    if ($LASTEXITCODE -ne 0) { throw 'Direct format A/B failed' }
+}
+finally {
+    foreach ($Name in $Names) {
+        [Environment]::SetEnvironmentVariable($Name, $Previous[$Name], 'Process')
+    }
+    Remove-Variable LocalKey, Line, Previous -ErrorAction SilentlyContinue
+}
+```
+
+The above line-wrapped `python -m` invocation is conceptual; in
+PowerShell put the command with options on one line or use backticks.
+The output contains only synthetic answers and timing metadata.

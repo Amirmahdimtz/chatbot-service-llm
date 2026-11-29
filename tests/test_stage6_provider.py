@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from src.infrastructure.providers.llm import llama_cpp_provider
-from src.infrastructure.providers.llm.llama_cpp_provider import LlamaCppProvider
+from src.infrastructure.providers.llm.llama_cpp_provider import LlamaCppProvider, LlmStreamError
 
 
 class Config:
@@ -96,3 +96,42 @@ async def test_optional_llm_streaming_temperature_payload(monkeypatch, configure
 def test_optional_llm_temperature_rejects_invalid_settings(invalid):
     with pytest.raises(ValueError, match='llm.temperature'):
         LlamaCppProvider(TemperatureConfig(invalid))
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason, expected_error", [
+    ("stop", None),
+    ("length", "OUTPUT_LIMIT"),
+])
+async def test_stream_finish_reason_length_is_not_silent_completion(
+    monkeypatch, reason, expected_error,
+):
+    original = httpx.AsyncClient
+    response = (
+        'data: {"choices":[{"delta":{"content":"پاسخ نیمه‌تمام"},"finish_reason":null}]}\n\n'
+        + 'data: {"choices":[{"delta":{},"finish_reason":"'
+        + reason
+        + '"}]}\n\n'
+        + 'data: [DONE]\n\n'
+    )
+    def handler(request):
+        assert request.url.path == "/v1/chat/completions"
+        return httpx.Response(200, text=response)
+
+    monkeypatch.setattr(
+        llama_cpp_provider.httpx, "AsyncClient",
+        lambda **kw: original(transport=httpx.MockTransport(handler), **kw),
+    )
+    provider = LlamaCppProvider(Config())
+    collected = []
+    if expected_error:
+        with pytest.raises(LlmStreamError) as error:
+            async for token in provider.stream_chat_async("پرسش", evidence="سند ساختگی"):
+                collected.append(token)
+        assert error.value.code == expected_error
+    else:
+        collected = [
+            token async for token in provider.stream_chat_async("پرسش", evidence="سند ساختگی")
+        ]
+    assert collected == ["پاسخ نیمه‌تمام"]

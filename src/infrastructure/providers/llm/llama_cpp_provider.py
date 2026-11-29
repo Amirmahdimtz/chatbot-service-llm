@@ -168,7 +168,12 @@ class LlamaCppProvider:
                                 try:
                                     packet = json.loads(data)
                                     choices = packet["choices"]
-                                    delta = choices[0]["delta"]
+                                    choice = choices[0]
+                                    delta = choice["delta"]
+                                    # A completed wire stream is not a complete answer if
+                                    # generation stopped at the configured token limit.
+                                    if choice.get("finish_reason") == "length":
+                                        raise LlmStreamError("OUTPUT_LIMIT")
                                     content = delta.get("content")
                                     if content is not None and not isinstance(content, str):
                                         raise ValueError("Invalid stream content")

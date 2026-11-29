@@ -169,11 +169,18 @@ async def test_insufficient_evidence_bypasses_model_and_is_completed():
     assert conversations.saved == [("completed", RagService.INSUFFICIENT_MESSAGE)]
 
 
+class OutputLimitProvider(Provider):
+    async def stream_chat_async(self, message, history=None, system_prompt=None, evidence=None):
+        yield "پاسخ ناقص"
+        raise LlmStreamError("OUTPUT_LIMIT")
+
+
 @pytest.mark.asyncio
 async def test_retrieval_and_model_failure_never_mark_completed():
     for index, provider, expected in [
         (IndexStub(error=RuntimeError("sensitive")), Provider(), "RETRIEVAL_UNAVAILABLE"),
         (IndexStub([hit()]), Provider(fail=True), "LLM_TIMEOUT"),
+        (IndexStub([hit()]), OutputLimitProvider(), "OUTPUT_LIMIT"),
     ]:
         conversations = Conversations()
         chat = ChatService(provider, Config(), conversations, ScenarioRouterService(), RagService(index, Config()), None)

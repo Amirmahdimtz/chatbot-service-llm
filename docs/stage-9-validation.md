@@ -608,3 +608,37 @@ two-working-days fact, or fails visibly without altering any API
 or persisted document. No model or RAG production defaults were
 changed in this stage. Human evaluation of longer and unseen
 questions, numeric fidelity, and production performance remains open.
+
+### 2026-11-29: baseline 5/5 factual SSE check and upstream completion semantics
+
+Windows confirmed actual container settings `5 5 0 None` before two
+`hr-leave-2` runs against the unchanged synthetic corpus. Both
+streams returned HTTP 200 and an authorized `hr-leave` citation,
+and both reported `message_end.status=completed` and `rag_generated`:
+
+- Trial 1: source 29.66s, first delta 30.10s, end 36.74s.
+  Answer omitted the required quantity (roughly 'working day before
+  leave') and the new required-fact assertion correctly **failed**.
+- Trial 2: source 42.25s, first delta 42.70s, end 45.99s.
+  Answer `2 روز کاری قبل از شروع` passed the factual-span check;
+  its abbreviated ending does not prove that generation completed
+  naturally. A regex match is only a local acceptance assertion.
+
+The observed results establish unstable numeric fidelity (one pass
+out of two), not whether the upstream llama.cpp request reached a
+completion-token limit. Inspection of the existing streaming provider
+revealed an independent contract error: it treated an upstream
+`[DONE]` as successful even when an OpenAI-compatible streamed
+`finish_reason` was `length`. The provider now raises the existing
+sanitized `OUTPUT_LIMIT` error on explicit `finish_reason=length`.
+`ChatService` then records a failed terminal exchange and emits an
+SSE error rather than a misleading successful `message_end`.
+`finish_reason=stop` and older streams without a reason retain their
+prior behavior. Neither Prompt, model settings, reranking budgets,
+token limits nor the authorization boundary were modified.
+
+The new check is a correctness guard, **not** a diagnosis that the
+observed short answer was caused by `finish_reason=length`, and
+**not** a semantic verifier for missing numerals. Further Windows
+measurement is required to distinguish upstream token-limit stops
+from model-generated short or factually incomplete replies.

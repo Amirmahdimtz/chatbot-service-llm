@@ -130,7 +130,7 @@ def test_unavailable_runtime_is_safe_sse_failure(dev_app, monkeypatch):
     assert events[-1][1]["status"] == "failed"
 
 
-def test_reasoning_only_stream_returns_sanitized_empty_response(dev_app, monkeypatch):
+def test_reasoning_only_length_stop_returns_sanitized_output_limit(dev_app, monkeypatch):
     mock_stream(
         monkeypatch,
         text=(
@@ -145,7 +145,28 @@ def test_reasoning_only_stream_returns_sanitized_empty_response(dev_app, monkeyp
     assert response.status_code == 200
     events = events_from(response)
     assert [name for name, _ in events] == ["message_start", "error", "message_end"]
+    assert events[1][1]["code"] == "OUTPUT_LIMIT"
+    assert events[-1][1]["status"] == "failed"
+    assert "private reasoning" not in response.text
+
+
+def test_reasoning_only_natural_stop_returns_sanitized_empty_response(dev_app, monkeypatch):
+    mock_stream(
+        monkeypatch,
+        text=(
+            'data: {"choices":[{"delta":{"reasoning_content":"private reasoning"}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":null},"finish_reason":"stop"}]}\n\n'
+            'data: [DONE]\n\n'
+        ),
+    )
+    with TestClient(dev_app) as client:
+        response = client.post("/api/v1/chat/stream", json={"message": "hello"},
+                               headers={"Authorization": f"Bearer {TOKEN}"})
+    assert response.status_code == 200
+    events = events_from(response)
+    assert [name for name, _ in events] == ["message_start", "error", "message_end"]
     assert events[1][1]["code"] == "LLM_EMPTY_RESPONSE"
+    assert events[-1][1]["status"] == "failed"
     assert "private reasoning" not in response.text
 
 

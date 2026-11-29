@@ -169,10 +169,29 @@ async def test_qwen3_nonthinking_mode_requests_final_answer_not_reasoning(monkey
 
 
 @pytest.mark.asyncio
-async def test_reasoning_only_with_no_answer_produces_no_delta(monkeypatch):
+async def test_reasoning_only_length_stop_raises_output_limit_without_deltas(monkeypatch):
     response = (
         'data: {"choices":[{"delta":{"reasoning_content":"do not expose this"}}]}\n\n'
         'data: {"choices":[{"delta":{"content":null},"finish_reason":"length"}]}\n\n'
+        'data: [DONE]\n\n'
+    )
+    configure_transport(monkeypatch, lambda request: httpx.Response(200, text=response))
+    instance = LlamaCppProvider(StubConfig({
+        "llm.base_url": "http://localhost:8080", "llm.enable_thinking": False
+    }))
+    chunks = []
+    with pytest.raises(LlmStreamError) as error:
+        async for chunk in instance.stream_chat_async("synthetic"):
+            chunks.append(chunk)
+    assert chunks == []
+    assert error.value.code == "OUTPUT_LIMIT"
+
+
+@pytest.mark.asyncio
+async def test_reasoning_only_natural_stop_produces_no_answer_deltas(monkeypatch):
+    response = (
+        'data: {"choices":[{"delta":{"reasoning_content":"do not expose this"}}]}\n\n'
+        'data: {"choices":[{"delta":{"content":null},"finish_reason":"stop"}]}\n\n'
         'data: [DONE]\n\n'
     )
     configure_transport(monkeypatch, lambda request: httpx.Response(200, text=response))

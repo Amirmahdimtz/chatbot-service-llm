@@ -12,7 +12,7 @@ from src.core.services.chat.chat_identity_service import ChatIdentity
 from src.core.services.knowledge.knowledge_index_service import KnowledgeIndexService
 from src.infrastructure.scripts.profile_stage9_retrieval import (
     ProfileError, check_environment, decode_question, profile_retrieval_async,
-    summarize, verify_corpus,
+    scoped_reranking_budget, summarize, verify_corpus,
 )
 
 
@@ -156,3 +156,33 @@ async def test_probe_restores_wrappers_on_retrieval_failure():
             service, ChatIdentity("synthetic-development-public", "public"), "مرخصی",
         )
     assert vectors.query_async == original_query
+
+
+def test_candidate_budget_is_cli_only_and_restored_after_failure():
+    service, _ = build_service()
+    assert (service._first_stage, service._rerank_candidates, service._final) == (20, 5, 5)
+    with scoped_reranking_budget(service, 3):
+        assert (service._first_stage, service._rerank_candidates, service._final) == (20, 3, 3)
+    assert (service._first_stage, service._rerank_candidates, service._final) == (20, 5, 5)
+    with pytest.raises(RuntimeError, match="forced exit"):
+        with scoped_reranking_budget(service, 3):
+            raise RuntimeError("forced exit")
+    assert (service._rerank_candidates, service._final) == (5, 5)
+    for invalid in (0, -1, 6, 99, True, "3"):
+        with pytest.raises(ProfileError):
+            with scoped_reranking_budget(service, invalid):
+                pass
+        assert (service._rerank_candidates, service._final) == (5, 5)
+
+
+@pytest.mark.asyncio
+async def test_candidate_budget_uses_existing_retrieval_path_and_restores_settings():
+    service, _ = build_service()
+    identity = ChatIdentity("synthetic-development-public", "public")
+    with scoped_reranking_budget(service, 3):
+        profiled = await profile_retrieval_async(
+            service, identity, "مرخصی دو روز", "FA-BENCH-synthetic-01234567-hr-leave",
+        )
+        assert service._rerank_candidates == 3 and service._final == 3
+        assert profiled["top1_expected"] is True
+    assert service._rerank_candidates == 5 and service._final == 5

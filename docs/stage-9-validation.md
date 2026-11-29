@@ -313,3 +313,47 @@ reranker thresholds. `rag.min_reranker_score` is applied only later in
 `RagService`, not to this raw Retrieval profiling path.
 
 **No Windows segment timing has yet been measured. Stage 9 remains partial.**
+
+### Stage 9 CLI-only candidate-budget A/B probe — 2026-11-29
+
+The local controlled reranker scaling sample (same five synthetic texts, two calls
+per count, sequence `1,5,3,3,5,1`) returned mean wall times **7.075s** for one,
+**23.884s** for three, and **34.279s** for five candidates. Full five-candidate
+retrieval profiling attributed about 83–91% of retrieval wall time to reranking;
+embedding was second, Qdrant and SQL were small. These timings do not establish
+quality equivalence or Production performance. The model is CPU-limited on
+the user's measured setup.
+
+An optional `--rerank-candidates N` argument on the existing
+`profile_stage9_retrieval` CLI temporarily reduces the authorized
+KnowledgeIndexService rerank and final-result budgets within this
+isolated *one-off Python process*. The baseline `retrieval_configuration` is
+unchanged if no flag is supplied; the response records the effective values and
+`cli_candidate_override`. The context manager restores both values after
+success or failure. The flag never modifies YAML, `.env`, API settings,
+indexes, persisted data, or a running FastAPI worker.
+
+Compare 3 vs 5 on the *same* synthetic positive and negative questions, recording
+`top1_expected`, `top1_score`, `returned_hits`, wall time and total score-gate
+behavior. Candidate count three implicitly limits `final` to three because
+`final <= rerank_candidates` is required by the existing retrieval contract.
+A five-result baseline is not fully equivalent to a three-result variant;
+measure Recall@5 and MRR@5 across the entire twenty-question dataset plus
+both negative controls before promoting any performance change. Avoid running
+this probe alongside the main generation workload. Do not switch the runtime
+or Production defaults based on the current six-call scaling sample.
+
+Example with previously validated local variables `$Project`, `$Stage5`,
+`$Question` and exact `hr-leave` fixture:
+
+```powershell
+$Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Question))
+foreach ($Budget in @(5, 3)) {
+  docker compose --project-name $Project exec -T -e CHATBOT_STAGE9_ISOLATED=1 app `
+    python -m src.infrastructure.scripts.profile_stage9_retrieval `
+    --case-id hr_leave_positive --run-id $Stage5.run_id `
+    --fixture-hash-prefix $Stage5.fixture_sha256.Substring(0,8) `
+    --question-b64 $Encoded --expected-key hr-leave `
+    --rerank-candidates $Budget --runs 1
+}
+```

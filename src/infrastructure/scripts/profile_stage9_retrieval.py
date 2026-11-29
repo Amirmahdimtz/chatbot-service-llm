@@ -10,7 +10,7 @@ import asyncio
 import base64
 import binascii
 from collections import defaultdict
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import math
 import os
@@ -74,6 +74,24 @@ def verify_corpus(documents: list, has_more: bool, prefix: str) -> None:
         for title, document in zip(titles, documents)
     ):
         raise ProfileError("Corpus is not the approved isolated public fixture")
+
+
+@contextmanager
+def scoped_reranking_budget(service: KnowledgeIndexService, requested: int | None):
+    """Apply a smaller candidate/final budget only inside this isolated CLI call."""
+    configured_candidates = service._rerank_candidates
+    configured_final = service._final
+    if requested is not None:
+        if type(requested) is not int or not 1 <= requested <= configured_candidates:
+            raise ProfileError("Candidate budget must be between 1 and the configured limit")
+    try:
+        if requested is not None:
+            service._rerank_candidates = requested
+            service._final = min(configured_final, requested)
+        yield
+    finally:
+        service._rerank_candidates = configured_candidates
+        service._final = configured_final
 
 
 def _ms(nanoseconds: int) -> float:
@@ -190,13 +208,20 @@ async def run_profile_async(args: argparse.Namespace, question: str) -> dict:
         verify_corpus(documents, has_more, prefix)
         expected_title = prefix + args.expected_key if args.expected_key else None
 
-        for _ in range(args.warmup):
-            await profile_retrieval_async(service, identity, question, expected_title)
-        samples = []
-        for _ in range(args.runs):
-            samples.append(await profile_retrieval_async(
-                service, identity, question, expected_title,
-            ))
+        with scoped_reranking_budget(service, args.rerank_candidates):
+            # Capture the effective configuration before the CLI-only override is restored.
+            effective_config = {
+                "first_stage": service._first_stage,
+                "rerank_candidates": service._rerank_candidates,
+                "final": service._final,
+            }
+            for _ in range(args.warmup):
+                await profile_retrieval_async(service, identity, question, expected_title)
+            samples = []
+            for _ in range(args.runs):
+                samples.append(await profile_retrieval_async(
+                    service, identity, question, expected_title,
+                ))
         return {
             "schema_version": 1,
             "benchmark": "stage9-retrieval-profile",
@@ -208,11 +233,8 @@ async def run_profile_async(args: argparse.Namespace, question: str) -> dict:
             "expected_key": args.expected_key,
             "warmup": args.warmup,
             "runs": args.runs,
-            "retrieval_configuration": {
-                "first_stage": service._first_stage,
-                "rerank_candidates": service._rerank_candidates,
-                "final": service._final,
-            },
+            "retrieval_configuration": effective_config,
+            "cli_candidate_override": args.rerank_candidates,
             "samples": samples,
             "summary_ms": summarize(samples),
         }
@@ -229,6 +251,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected-key", default=None)
     parser.add_argument("--runs", type=int, default=2)
     parser.add_argument("--warmup", type=int, default=0)
+    parser.add_argument("--rerank-candidates", type=int, default=None,
+                        help="Isolated CLI-only budget from 1 up to the configured limit")
     args = parser.parse_args(argv)
     try:
         check_environment(os.environ)
@@ -240,6 +264,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ProfileError("Invalid expected document key")
         if not 1 <= args.runs <= 5 or not 0 <= args.warmup <= 2:
             raise ProfileError("Runs must be 1-5 and warmup must be 0-2")
+        if args.rerank_candidates is not None and not 1 <= args.rerank_candidates <= 100:
+            raise ProfileError("Candidate budget must be between 1 and 100")
         question = decode_question(args.question_b64)
         result = asyncio.run(run_profile_async(args, question))
         print(json.dumps(result, ensure_ascii=True, separators=(",", ":")), flush=True)

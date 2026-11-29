@@ -7,9 +7,9 @@ import pytest
 
 from src.infrastructure.scripts.check_stage9_generation_fidelity import (
     ProbeError, PERSIAN_SYSTEM_PROMPT, VERBATIM_PROMPT_ADDITION, check_environment,
-    compact_synthetic_evidence, load_case, measure_async,
-    prepare_synthetic_context, short_source_labeled_evidence, validate_variants,
-    run_async,
+    compact_synthetic_evidence, conflicting_workday_quantity, load_case,
+    measure_async, prepare_synthetic_context, short_source_labeled_evidence,
+    validate_variants, run_async,
 )
 
 
@@ -197,3 +197,36 @@ async def test_second_numeric_case_uses_distinct_reference_answer():
     _, evidence = await prepare_synthetic_context(case, document, Config())
     assert case["reference_answer"] in evidence
     assert short_source_labeled_evidence(evidence, case).count("پنج روز کاری") == 1
+
+
+
+@pytest.mark.parametrize("case_id,answer,is_conflicting", [
+    ("hr-leave-2", "۲ روز کاری قبل از شروع", False),
+    ("hr-leave-2", "دو روز کاری", False),
+    ("hr-leave-2", "1 روز کاری قبل از شروع", True),
+    ("hr-leave-2", "دو روز کاری یا یک روز کاری", True),
+    ("research-proposal-2", "پنج روز کاری", False),
+    ("research-proposal-2", "۵ روز کاری", False),
+    ("research-proposal-2", "۵ روز کاری یا ۳ روز کاری", True),
+    ("research-proposal-2", "پنج روز", False),
+    ("task-assignment-2", "کم، متوسط یا زیاد", False),
+])
+def test_direct_probe_detects_explicit_conflicting_workday_claims(
+    case_id, answer, is_conflicting,
+):
+    assert conflicting_workday_quantity(case_id, answer) is is_conflicting
+
+
+@pytest.mark.asyncio
+async def test_direct_probe_quality_requires_fact_and_no_conflicting_quantity():
+    case, doc = load_case("hr-leave-2")
+    prompt, evidence = await prepare_synthetic_context(case, doc, Config())
+    contradictory = StubProvider(["دو روز کاری", " و 1 روز کاری"])
+    sample = await measure_async(
+        contradictory, "hr-leave-2", case["question"], prompt,
+        evidence, "baseline", 1,
+    )
+    assert sample["status"] == "completed"
+    assert sample["expected_factual_span_present"] is True
+    assert sample["conflicting_workday_quantity_present"] is True
+    assert sample["answer_quality_pass"] is False

@@ -32,6 +32,27 @@ CASE_PATTERNS = {
     "research-proposal-2": re.compile(r"(?:پنج|5|۵)\s+روز\s+کاری"),
     "task-assignment-2": re.compile(r"کم\s*،\s*متوسط\s*(?:یا|و)\s*زیاد"),
 }
+# Local benchmark diagnostics, not a general Persian numerical fact-checker.
+EXPECTED_WORKDAYS = {"hr-leave-2": 2, "research-proposal-2": 5}
+WORKDAY_CLAIM = re.compile(
+    r"(?<!\w)(\d+|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده)\s+روز\s+کاری\b"
+)
+WORD_NUMBERS = {
+    "یک": 1, "دو": 2, "سه": 3, "چهار": 4, "پنج": 5, "شش": 6,
+    "هفت": 7, "هشت": 8, "نه": 9, "ده": 10,
+}
+
+
+def conflicting_workday_quantity(case_id: str, answer: str) -> bool:
+    """Flag a conflicting explicit workday quantity in known synthetic cases."""
+    expected = EXPECTED_WORKDAYS.get(case_id)
+    if expected is None:
+        return False
+    return any(
+        (WORD_NUMBERS.get(match.group(1))
+         if match.group(1) in WORD_NUMBERS else int(match.group(1))) != expected
+        for match in WORKDAY_CLAIM.finditer(answer)
+    )
 VERBATIM_PROMPT_ADDITION = (
     " When the evidence explicitly contains a number, quantity or duration "
     "needed to answer the question, copy the complete quantity verbatim from "
@@ -178,9 +199,13 @@ async def measure_async(provider, case_id: str, question: str,
     except LlmStreamError as exc:
         error_code = exc.code
     answer = "".join(fragments)
+    expected_span_present = bool(CASE_PATTERNS[case_id].search(answer))
+    conflicting_quantity = conflicting_workday_quantity(case_id, answer)
     return {
         "case_id": case_id, "variant": variant, "trial": trial,
-        "expected_factual_span_present": bool(CASE_PATTERNS[case_id].search(answer)),
+        "expected_factual_span_present": expected_span_present,
+        "conflicting_workday_quantity_present": conflicting_quantity,
+        "answer_quality_pass": expected_span_present and not conflicting_quantity,
         "first_delta_ms": first_delta,
         "total_ms": round((perf_counter() - started) * 1000, 2),
         "status": "completed" if error_code is None else error_code,
@@ -234,6 +259,10 @@ async def run_async(
         summary[variant] = {
             "factual_span_passes": sum(
                 row["status"] == "completed" and row["expected_factual_span_present"]
+                for row in samples
+            ),
+            "answer_quality_passes": sum(
+                row["status"] == "completed" and row["answer_quality_pass"]
                 for row in samples
             ),
             "trials": len(samples),

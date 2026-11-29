@@ -840,3 +840,46 @@ environment afterward. The direct probe never writes to SQL/Qdrant or
 changes the running SSE service. Before any Production adoption, validate
 multi-source citation ordering, injection resistance, negative controls
 and repeated numeric accuracy on a broader set of scenarios.
+
+### 2026-11-29: two-case, 12-call Windows short-label evaluation
+
+Both committed JSON reports were inspected:
+
+- `stage9-short-label-hr-leave-2-20261129.json`: expected
+  `دو روز کاری`; baseline 1/2, `short_source_label` 1/2,
+  `compact_evidence` 1/2.
+- `stage9-short-label-research-proposal-2-20261129.json`: expected
+  `پنج روز کاری`; baseline 1/2, `short_source_label` 2/2,
+  `compact_evidence` 2/2. The failing baseline answered only
+  `پنج روز`, omitting the required `کاری` unit.
+- Across both cases: baseline 2/4, short source labels 3/4,
+  compact evidence 3/4. Every trial completed; no explicit
+  `OUTPUT_LIMIT` was reported. Synthetic fixture sources were unchanged.
+
+These are only four responses per variant over two questions, each
+using an isolated direct generator with no real multi-source retrieval.
+The previous compact-evidence 2/2 result on leave did not replicate
+(now 1/2). **Do not promote either compact or short-labeled evidence
+into `RagService` based on this benchmark.** Citation UUIDs and source
+authorization must remain unmodified pending independent validation.
+Cold/warm prompt-cache state explains why raw latency cannot be
+attributed to a specific evidence label from these observations.
+
+One benchmark-only evaluator weakness is now addressed: checking
+whether a required span appears could falsely pass an answer that
+also states the contradictory quantity (e.g. `دو روز کاری یا یک
+روز کاری`). The direct synthetic probe now emits
+`conflicting_workday_quantity_present` and `answer_quality_pass`,
+and its per-variant summary includes `answer_quality_passes`.
+Detection deliberately covers **only explicit workday quantities**
+for `hr-leave-2` and `research-proposal-2`; it is not a production
+claim validator, never modifies streamed responses, and does not
+guarantee general Persian numerical correctness. All new fields
+are additive and legacy `factual_span_passes` remains available.
+
+Stage 9 quality acceptance remains **partial**; the evidence
+does not justify a new default prompt, evidence label format,
+reranker budget or model sampling setting. The next meaningful
+comparison is a controlled generation-model/runtime assessment
+using an independently validated local model and identical
+synthetic inputs, not another Production prompt tweak.

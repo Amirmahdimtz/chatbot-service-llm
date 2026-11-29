@@ -397,4 +397,67 @@ if ($LASTEXITCODE -ne 0) { throw 'Real A/B benchmark failed' }
 
 Defaults assume the unchanged local full Stage 5 report at `benchmarks/results/fa20261114125025-full.json` and the corresponding tracked fixture. Specify `--stage5-report` for a different matching report. The output directory must already exist; output is opened in exclusive-create mode, and interrupted runs have no resumable partial report. `recall_at_budget` and `mrr_at_budget` reflect the number of results available at each candidate budget, not a fixed five-result comparison. Reranker score 0 remains an opt-in experimental gate, not a calibrated probability or Production policy.
 
-**A real full-corpus comparison has not yet been executed on Windows. Stage 9 remains partial.**
+**Full 44-call Windows benchmark has now passed on the synthetic corpus; SSE at budget 3 and broader production readiness are still pending. Stage 9 remains partial.**
+
+### 2026-11-29: Full-corpus Windows evidence and isolated SSE follow-up
+
+The real Windows `stage9-ab-full-20261129.json` report contains 44
+measurements for 20 positives and 2 negatives, with candidate budgets 5 and 3.
+Both budgets scored: 20/20 authorized Top-1; Recall@budget 1.0;
+MRR@budget 1.0; 20/20 exact answer spans in returned evidence;
+20/20 expected positive raw scores >=0; and 2/2 negative controls
+with no raw score >=0. No regressions were detected. All 22 paired
+Retrieval measurements were faster with 3 candidates.
+
+Budget 5 median Retrieval 31.372s, p95 43.482s, median Rerank 27.461s.
+Budget 3 median Retrieval 20.511s, p95 28.502s, median Rerank 15.322s.
+Median reduction 34.62%; p95 reduction 34.45%. These are one-run-per-case
+measurements on ten synthetic documents, not a calibrated Production SLA
+or validation of generated SSE answer quality.
+
+To test the *running isolated app* at budget 3, both the reranker budget
+and `retrieval.final` must be 3. The new optional override
+`CHATBOT_RETRIEVAL_FINAL` defaults to 5 in Compose and the appsettings
+default remains 5. It does not alter any production settings or data.
+Setting only the rerank budget to 3 while final stays 5 is invalid.
+
+From Windows PowerShell inside the existing isolated checkout:
+
+```powershell
+Set-Location 'D:\chatbot-service-llm'
+if (git status --porcelain) { throw 'Review local changes before pulling' }
+git pull --ff-only origin main
+if ($LASTEXITCODE -ne 0) { throw 'Pull failed' }
+$Project = 'stage5-fa-benchmark'
+$env:CHATBOT_APP_PORT = '18010'
+$env:POSTGRES_HOST_PORT = '15442'
+$env:QDRANT_HOST_PORT = '16343'
+$env:CHATBOT_STORAGE_HOST_PATH = 'D:\chatbot-stage5-fa-storage'
+$env:CHATBOT_PIP_INDEX_URL = 'https://mirror-pypi.runflare.com/simple/'
+$env:CHATBOT_RAG_MIN_RERANK_SCORE = '0'
+$env:CHATBOT_RERANK_CANDIDATES = '3'
+$env:CHATBOT_RETRIEVAL_FINAL = '3'
+docker compose --project-name $Project config --quiet
+if ($LASTEXITCODE -ne 0) { throw 'Invalid Compose configuration' }
+docker compose --project-name $Project up -d --build --no-deps --force-recreate --wait app
+if ($LASTEXITCODE -ne 0) { throw 'Isolated app failed to start' }
+docker compose --project-name $Project exec -T app python -c "from src.infrastructure.utils.config_reader import ConfigReader; c=ConfigReader(); print(c.get('retrieval.final'), c.get('retrieval.rerank_candidates'), c.get('rag.min_reranker_score'))"
+$Dataset = Get-Content '.\benchmarks\stage9_rag_qa_fa.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($Id in @('hr-leave-2','task-assignment-2')) {
+    $Case = $Dataset.cases | Where-Object { $_.id -eq $Id } | Select-Object -First 1
+    .\scripts\test-chat-stream.ps1 -ApiUrl 'http://127.0.0.1:18010/api/v1/chat/stream' -Scenario knowledge_qa -Question $Case.question
+}
+.\scripts\test-chat-stream.ps1 -ApiUrl 'http://127.0.0.1:18010/api/v1/chat/stream' -Scenario knowledge_qa -Question $Dataset.negative_controls[1]
+```
+
+Expected positive: authorized `sources`, `completed` and `rag_generated`,
+with factually grounded response content. Expected negative: no sources
+and `insufficient_evidence`. Actual SSE at budget 3 remains unverified.
+
+Restore the isolated baseline with no volume or index deletion:
+
+```powershell
+$env:CHATBOT_RERANK_CANDIDATES = '5'
+$env:CHATBOT_RETRIEVAL_FINAL = '5'
+docker compose --project-name $Project up -d --no-deps --force-recreate --wait app
+```

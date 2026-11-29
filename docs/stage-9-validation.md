@@ -258,3 +258,58 @@ isolated `app` (with the same Compose project/ports/storage).
 
 **Stage 9 remains partial**: broader grounding, safe abstention calibration,
 per-stage latency, Agent E2E, and CI/Windows revalidation are open.
+
+## Stage 9 isolated retrieval segment profiler — 2026-11-29
+
+A CLI-only, read-only tool at
+`src/infrastructure/scripts/profile_stage9_retrieval.py` measures the existing
+`KnowledgeIndexService.retrieve_async` on real local embedding, Qdrant,
+PostgreSQL visibility, RRF and reranking, without adding HTTP endpoints,
+changing application behavior, or persisting test records. Its temporary
+per-instance wrappers are restored even when retrieval fails.
+
+Timing fields: `embedding_ms`, `sparse_encoding_ms`,
+`qdrant_dense_ms`, `qdrant_lexical_ms`, `rrf_ms`,
+`sql_visibility_ms`, `reranking_ms`, and `other_ms` (unattributed
+remainder), plus `total_ms`. The totals are wall-clock durations inside
+the app process, **not** end-to-end HTTP/SSE or LLM timings; multiple network
+round trips, CPU contention and cache effects remain possible. Dense/lexical
+calls are reported separately even though they execute sequentially.
+
+Safety: requires `ENV_TYPE=development`, explicit
+`CHATBOT_STAGE9_ISOLATED=1` *only for the invoked CLI*, a valid existing
+development token, and exactly ten approved public synthetic documents with
+the expected Stage 5 run-ID and fixture-hash title prefix. No Internal scope,
+no new documents, no mutations of databases/vectors/files. Running this in
+a normal project stack should fail the corpus check. Input questions are passed
+as UTF-8 base64 CLI arguments to avoid Windows PowerShell 5.1 native-process
+encoding corruption. The output JSON excludes question text, credentials,
+connection strings and document contents.
+
+Run inside the existing Windows PowerShell session configured for the isolated
+Compose project `stage5-fa-benchmark`, with the existing app/DB/Qdrant ports
+`18010/15442/16343`, storage override and rerank budget `5`.
+First confirm ports with `docker compose --project-name stage5-fa-benchmark ps`,
+and read the existing Stage 5 report
+`benchmarks/results/fa20261114125025-full.json`. Use its exact
+`run_id` and first eight characters of `fixture_sha256`. Example:
+
+```powershell
+$Report = Get-Content '.\benchmarks\results\fa20261114125025-full.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+$Question = 'درخواست مرخصی آفتاب چند روز کاری قبل از شروع باید فرستاده شود؟'
+$Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Question))
+$Raw = docker compose --project-name stage5-fa-benchmark exec -T -e CHATBOT_STAGE9_ISOLATED=1 app python -m src.infrastructure.scripts.profile_stage9_retrieval --case-id hr_leave_positive --run-id $Report.run_id --fixture-hash-prefix $Report.fixture_sha256.Substring(0,8) --expected-key hr-leave --question-b64 $Encoded --runs 2
+if ($LASTEXITCODE -ne 0) { throw 'Retrieval profile failed' }
+$Profile = $Raw | ConvertFrom-Json
+$Profile.summary_ms | Format-List
+```
+
+Repeat with a synthetic negative-control question and a distinct
+`--case-id` (omit `--expected-key`). Report `samples` and `summary_ms`
+together, preserving `retrieval_configuration`. For an unbiased latency
+comparison, keep the same CPU and cache conditions and avoid parallel
+generation load; the tool does **not** prove causality or select new
+reranker thresholds. `rag.min_reranker_score` is applied only later in
+`RagService`, not to this raw Retrieval profiling path.
+
+**No Windows segment timing has yet been measured. Stage 9 remains partial.**

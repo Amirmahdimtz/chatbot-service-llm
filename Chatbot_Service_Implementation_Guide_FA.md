@@ -844,6 +844,7 @@ storage:
 | 2026-11-15 | Stage 9 isolated synthetic evaluation | Dataset نسخه‌دار تمام هفت سناریو با Oracle؛ Seed فقط در DB نام‌گذاری‌شده آزمایشی و با Marker صریح، بدون حذف یا overwrite داده متعلق به دیگران | Stage 9 implementation; Local confirmation pending |
 | 2026-11-15 | Stage 9 real local model benchmark | Stream واقعی llama.cpp روی loopback، Warm-up، TTFT/Latency p50/p95؛ token/s فقط با usage واقعی؛ Mock و نتایج CPU/RAM جدا می‌مانند | local 1.7B benchmark passed; quality/resource acceptance pending |
 | 2026-11-15 | Stage 9 Persian answer quality review | مدل سبک Qwen3-1.7B در هشت درخواست بدون خطای HTTP و با ۶ پایان طبیعی/۲ پایان به‌علت سقف توکن اجرا شد؛ در داوری چهار Prompt، کیفیت فارسی و تبعیت دقیق از دستور کافی نبود. Baseline عملیاتی بودن به معنی پذیرش کیفیت یا امنیت نیست؛ هرگونه تعویض مدل پس از A/B کنترل‌شده و سنجش منابع انجام شود؛ فعلاً Production unchanged | observed acceptance gap; no model switch approved |
+| 2026-11-29 | Stage 9 read-only retrieval segment profiling | افزودن ابزار CLI مستقل و فقط‌خواندنی در محیط ایزوله برای اندازه‌گیری تفکیکی Embedding، Qdrant Dense/Sparse، RRF، SQL Visibility و Reranking، بدون تغییر Pipeline یا تصمیم درباره Threshold/تنظیمات مدل | پیاده‌سازی ابزار؛ اندازه‌گیری واقعی Windows باز |
 | 2026-11-29 | Stage 9 experimental RAG evidence gating | افزودن فیلتر اختیاری و پیش‌فرض غیرفعال بر اساس امتیاز خام Reranker فقط برای ارزیابی ایزوله؛ کالیبراسیون با ۲۰ مثبت و ۲ منفی برای Production کافی نیست. کنترل مجوزها و Hybrid Retrieval بدون تغییر باقی می‌ماند. | پیاده‌سازی آزمایشی؛ تأیید مستقل و Windows باز |
 | 2026-11-10 | مرجع معماری | `Service_Architecture_Guide_FA.md` | قطعی |
 | 2026-11-10 | دامنه پروژه | پیاده‌سازی تمام سناریوها، بدون تقسیم تحویل به فازهای مستقل | قطعی |
@@ -925,6 +926,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.4` | `2026-11-29` | ثبت ابزار Profiling تفکیکی و فقط‌خواندنی Retrieval برای مرحله ۹، با الزام Corpus مصنوعی ایزوله و پذیرش Performance پس از آزمون واقعی Windows. |
 | `1.6.3` | `2026-11-29` | ثبت شواهد واقعی ۲۰ سؤال مثبت و ۲ کنترل منفی، شکست Grounding در یکی از کنترل‌ها و افزودن Score Gate اختیاری در RAG با پیش‌فرض غیرفعال؛ ارزیابی مستقل برای Production همچنان باز است. |
 | `1.6.2` | `2026-11-15` | ثبت شواهد Windows Benchmark 1.7B، جداسازی موفقیت فنی از کیفیت فارسی، مشاهده پایان زودهنگام دو پاسخ و حفظ مدل فعلی به‌عنوان Baseline تا مقایسه کنترل‌شده. |
 | `1.6.1` | `2026-11-15` | افزوده‌شدن Dataset ۲۰ سؤال فارسی RAG، سنجش Read-only پاسخ مرجع در متن Chunk و امکان ثبت اختیاری خروجی Model برای ارزیابی انسانی. |

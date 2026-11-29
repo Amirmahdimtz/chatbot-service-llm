@@ -26,3 +26,16 @@ def test_sse_client_explicitly_decodes_utf8_network_response():
     source = (ROOT / "scripts" / "test-chat-stream.ps1").read_text(encoding="ascii")
     assert "[System.Text.Encoding]::UTF8" in source
     assert "ReadAsStreamAsync()" in source
+
+
+def test_stage9_sse_fact_guard_is_optional_and_bounded():
+    source = (ROOT / 'scripts' / 'test-chat-stream.ps1').read_text(encoding='ascii')
+    assert "[string]$ExpectedAnswerPattern" in source
+    assert '$PSBoundParameters.ContainsKey("ExpectedAnswerPattern")' in source
+    assert "[TimeSpan]::FromMilliseconds(250)" in source
+    assert "CancelAfterFirstDelta" in source
+    assert "ConvertFrom-Json -ErrorAction Stop" in source
+    assert "$AnswerText.Append($Packet.text)" in source
+    assert "$ExpectedAnswerRegex.IsMatch($AnswerText.ToString())" in source
+    assert "SSE answer-quality check failed" in source
+    assert (ROOT / "scripts" / "test-chat-stream.ps1").read_bytes().isascii()

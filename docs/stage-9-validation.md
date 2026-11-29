@@ -550,3 +550,61 @@ temperature override; verify resulting values inside the app.
 **Stage 9 remains partial:** full synthetic Retrieval A/B passed,
 negative-control SSE passed, but generated-answer stability and CPU
 time-to-first-token have not met final acceptance criteria.
+
+### 2026-11-29: real `temperature=0` SSE repeatability and quality guard
+
+Four real isolated SSE runs used `CHATBOT_RERANK_CANDIDATES=3`,
+`CHATBOT_RETRIEVAL_FINAL=3`, experimental score threshold 0 and
+`CHATBOT_LLM_TEMPERATURE=0`; in-container settings reported `3 3 0 0.0`.
+All four streams had HTTP 200, authorized single source,
+`rag_generated` and `message_end.status=completed`.
+
+- `hr-leave-2` trial 1: source at 19.85s, first delta 20.18s,
+  end 25.07s; trial 2: source 27.98s, first delta 28.41s,
+  end 35.86s. Both replies were exactly
+  `روز کاری قبل از شروع مرخصی درخواست باید فرستاده شود.`
+  Both **failed** factual accuracy because they omitted the required
+  quantity `دو` (two days), despite the authorized source having
+  the literal answer span `دو روز کاری`.
+- `task-assignment-2` trial 1: source 13.77s, first delta 14.14s,
+  end 24.90s; trial 2: source 6.47s, first delta 6.98s,
+  end 16.40s. Both generated the same correct sentence:
+  `اولویت وظیفه در سامانه هما به صورت کم، متوسط یا زیاد ثبت می‌شود.`
+- Baseline restored and in-container settings verified `5 5 0 None`.
+
+The complete synthetic `hr-leave` source is 268 UTF-8 bytes and
+its full RAG citation+text wrapper is approximately 426 bytes
+(based on the observed source/chunk identifiers), below the 512-byte
+RagContext budget. The exact source answer is already confirmed by
+the full Retrieval suite. Hence the missing quantity is evidence
+of generator answer omission; it is not supported to attribute it
+to database loss, Qdrant ranking or RAG context truncation.
+The short 0.33-0.51s source-to-first-delta interval compared with prior
+30-51s runs must not be attributed solely to temperature without
+controlling server KV cache, process load and cold/warm differences.
+Temperature zero is **not accepted as a default** on this evidence.
+
+To make Stage 9 SSE content failures visible, the existing
+`scripts/test-chat-stream.ps1` now accepts optional
+`-ExpectedAnswerPattern` (regular expression). When supplied, the
+PowerShell 5.1 client assembles streamed delta text, verifies it
+against the required factual pattern at successful `message_end`,
+and fails with a sanitized message if missing. It uses a bounded
+regex timeout and disallows partial-stream cancellation while
+asserting a complete answer. Without the option, SSE smoke behavior
+remains unchanged. This tests a **required fact**, not full factual
+correctness or security.
+
+Example using an already-healthy isolated stack at budget 5:
+
+```powershell
+$Dataset = Get-Content '.\benchmarks\stage9_rag_qa_fa.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+$Leave = $Dataset.cases | Where-Object { $_.id -eq 'hr-leave-2' } | Select-Object -First 1
+.\scripts\test-chat-stream.ps1 -ApiUrl 'http://127.0.0.1:18010/api/v1/chat/stream' -Scenario knowledge_qa -Question $Leave.question -ExpectedAnswerPattern '(?:دو|2|۲)\s+روز\s+کاری'
+```
+
+The command passes only if generated text contains an explicit
+two-working-days fact, or fails visibly without altering any API
+or persisted document. No model or RAG production defaults were
+changed in this stage. Human evaluation of longer and unseen
+questions, numeric fidelity, and production performance remains open.

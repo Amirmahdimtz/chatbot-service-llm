@@ -9,7 +9,9 @@ param(
     [string]$ConversationId,
     [ValidateSet("general", "knowledge_qa", "agent_qa")]
     [string]$Scenario = "general",
-    [string]$Question
+    [string]$Question,
+    [ValidateLength(1, 512)]
+    [string]$ExpectedAnswerPattern
 )
 
 Set-StrictMode -Version Latest
@@ -38,6 +40,23 @@ $Token = $KeyLines[0].Substring("CHATBOT_DEV_API_TOKEN=".Length)
 if ($Token.Length -lt 32) {
     throw "CHATBOT_DEV_API_TOKEN is missing or too short."
 }
+$ExpectedAnswerRegex = $null
+if ($PSBoundParameters.ContainsKey("ExpectedAnswerPattern")) {
+    if ($CancelAfterFirstDelta) {
+        throw "ExpectedAnswerPattern cannot be used with CancelAfterFirstDelta."
+    }
+    try {
+        $ExpectedAnswerRegex = [regex]::new(
+            $ExpectedAnswerPattern,
+            [Text.RegularExpressions.RegexOptions]::CultureInvariant,
+            [TimeSpan]::FromMilliseconds(250)
+        )
+    }
+    catch [ArgumentException] {
+        throw "ExpectedAnswerPattern is not a valid regular expression."
+    }
+}
+$AnswerText = [System.Text.StringBuilder]::new()
 $Http = $null
 $Req = $null
 $Resp = $null
@@ -103,6 +122,18 @@ try {
         elseif ($Line.StartsWith("data: ")) {
             Write-Host ("{0:N2}s {1}" -f $Clock.Elapsed.TotalSeconds, $Line)
             if ($EventName -eq "delta") {
+                if ($null -ne $ExpectedAnswerRegex) {
+                    try {
+                        $Packet = $Line.Substring(6) | ConvertFrom-Json -ErrorAction Stop
+                    }
+                    catch {
+                        throw "Malformed SSE delta JSON."
+                    }
+                    if ($null -eq $Packet.text -or $Packet.text -isnot [string]) {
+                        throw "SSE delta must contain text."
+                    }
+                    [void]$AnswerText.Append($Packet.text)
+                }
                 $SawDelta = $true
                 if ($CancelAfterFirstDelta) {
                     Write-Host "Client cancelled after first delta."
@@ -123,6 +154,19 @@ try {
     }
     if ($Scenario -eq "knowledge_qa" -and -not $SawSources) {
         Write-Host "No authorized sources returned; inspect response_type for insufficient_evidence."
+    }
+    if ($null -ne $ExpectedAnswerRegex) {
+        $MatchesExpected = $false
+        try {
+            $MatchesExpected = $ExpectedAnswerRegex.IsMatch($AnswerText.ToString())
+        }
+        catch [System.Text.RegularExpressions.RegexMatchTimeoutException] {
+            throw "Expected answer pattern evaluation timed out."
+        }
+        if (-not $MatchesExpected) {
+            throw "SSE answer-quality check failed: required factual span missing."
+        }
+        Write-Host "SSE answer-quality check: passed."
     }
 }
 finally {

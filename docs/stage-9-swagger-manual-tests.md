@@ -107,3 +107,132 @@ Internal مثبت تا زمان فراهم‌شدن هویت معتبر آزما
 فقط URL و پورت، نام Endpoint، HTTP status، ترتیب SSE events،
 `status` و `response_type` و Error Code را ارسال کنید؛
 توکن، Cookie، متن اسناد خصوصی و نشانی فایل حساس را نفرستید.
+
+## R02 — حفظ تنظیمات Benchmark و ثبت Baseline اصلاحات
+
+این بخش ادامه اعتبارسنجی پایان مرحله ۹ است، نه شروع مرحله ۱۰.
+در 2026-12-06 پس از Restart سیستم، Container با تنظیمات قبلی بالا آمد
+ولی Compose تنظیمات متفاوتی برای Recreate داشت. مقایسه config-hash و
+تنظیمات بدون نمایش Secret، اختلاف پورت app، Storage، تعداد Rerank
+Candidates و حداقل امتیاز RAG را نشان داد. پس از بازیابی تنظیمات،
+تطابق hash تأیید شد. تعویض توکن Development نیز با وضعیت‌های
+old=401، new=200، anonymous=401 تأیید شد؛ فقط app بازآفرینی شد.
+
+### Profile محلی پایدار
+
+برای همین Stack موجود، تنظیمات غیرمحرمانه را در
+`.env.stage5-fa-benchmark` نگه دارید (فایل‌های `.env.*` توسط Git
+نادیده گرفته می‌شوند). Secretها فقط در `.env` بمانند. این نمونه
+براساس پورت‌ها، مسیر Storage و تنظیمات تأییدشده همین سیستم است،
+نه یک پیش‌فرض جدید برای سایر محیط‌ها. فایل موجود را بازنویسی نکنید.
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    Set-Location 'D:\chatbot-service-llm'
+    $Profile = '.env.stage5-fa-benchmark'
+    git check-ignore -q -- $Profile
+    if ($LASTEXITCODE -ne 0) { throw 'Profile must be ignored by Git.' }
+    $Lines = @(
+        'CHATBOT_APP_PORT=18010'
+        'POSTGRES_HOST_PORT=15442'
+        'QDRANT_HOST_PORT=16343'
+        'CHATBOT_STORAGE_HOST_PATH=D:/chatbot-stage5-fa-storage'
+        'CHATBOT_RERANK_CANDIDATES=5'
+        'CHATBOT_RAG_MIN_RERANK_SCORE=0'
+    )
+    if (-not (Test-Path -LiteralPath $Profile)) {
+        $Lines | Set-Content -LiteralPath $Profile -Encoding ASCII
+    }
+    elseif ((Get-Content -LiteralPath $Profile) -join "`n" -cne ($Lines -join "`n")) {
+        throw 'Existing profile differs; review it locally before proceeding.'
+    }
+    foreach ($Line in $Lines) {
+        $Name = ($Line -split '=', 2)[0]
+        Remove-Item "Env:$Name" -ErrorAction SilentlyContinue
+    }
+    $ComposeArgs = @('--project-name', 'stage5-fa-benchmark',
+                     '--env-file', '.env', '--env-file', $Profile)
+    $Id = docker compose @ComposeArgs ps -q app
+    if ($LASTEXITCODE -ne 0 -or -not $Id) { throw 'App not found.' }
+    $Running = docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' $Id
+    if ($LASTEXITCODE -ne 0) { throw 'Inspect failed.' }
+    $Planned = docker compose @ComposeArgs config --hash app
+    if ($LASTEXITCODE -ne 0 -or $Planned -notmatch '^app\s+([a-f0-9]{64})$') {
+        throw 'Compose hash unavailable.'
+    }
+    if ($Matches[1] -cne $Running) {
+        throw 'Profile hash mismatch. Do not recreate the app.'
+    }
+    Write-Host 'Benchmark profile: MATCH'
+    docker compose @ComposeArgs ps
+    if ($LASTEXITCODE -ne 0) { throw 'Compose status failed.' }
+}
+```
+
+در PowerShell تازه نیز از همین ترتیب دو فایل env استفاده کنید:
+
+```powershell
+docker compose --project-name stage5-fa-benchmark --env-file .env --env-file .env.stage5-fa-benchmark ps
+```
+
+متغیرهای Process بر env-file مقدم‌اند؛ قبل از هر Recreate یا Build
+تطابق تنظیمات را دوباره بررسی کنید. اگر hash متفاوت بود، عملیات
+را متوقف کنید و بدون انتشار Secret اختلاف‌ها را بررسی کنید.
+این Profile عمداً تنظیمات آزمایشی cap=5 و score=0 را حفظ می‌کند؛
+امتیاز Reranker احتمال یا معیار عمومی اعتبار پاسخ نیست.
+تغییر آن‌ها فقط پس از Benchmark کنترل‌شده مجاز است.
+از عملیات write روی Corpus موجود یا حذف Volume خودداری کنید.
+
+### Baseline نرم‌افزاری (بدون مدل محلی)
+
+از محیط Python موجود استفاده کنید. در یک PowerShell بدون متغیرهای
+opt-in دیتابیس/Qdrant آزمایشی، تست‌های عادی را اجرا کنید. هیچ تست
+integration دارای write نباید روی Stack Benchmark فعال شود.
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    Set-Location 'D:\chatbot-service-llm'
+    $Python = '.\.venv\Scripts\python.exe'
+    foreach ($Name in @('CHATBOT_TEST_DATABASE_URL',
+                        'CHATBOT_TEST_DATABASE_ISOLATED',
+                        'CHATBOT_TEST_QDRANT_URL',
+                        'CHATBOT_TEST_QDRANT_ISOLATED',
+                        'CHATBOT_STAGE9_TEST_DATABASE_URL',
+                        'CHATBOT_STAGE9_ISOLATED')) {
+        if (Test-Path "Env:$Name") {
+            throw "Unexpected integration-test override: $Name"
+        }
+    }
+    & $Python -m compileall -q src tests
+    if ($LASTEXITCODE -ne 0) { throw 'Compile check failed.' }
+    & $Python -m pytest -q
+    if ($LASTEXITCODE -ne 0) { throw 'Baseline tests failed.' }
+}
+```
+
+### شواهد اولیه برای R03 و R04
+
+- `ChatService._recent_history` از `len(content.encode("utf-8"))`
+  به‌عنوان هزینه پیام استفاده می‌کند و با اولین پیام خارج از بودجه
+  متوقف می‌شود. `llm.history_token_budget=256` در فایل تنظیمات
+  پایه/Development است. این یک اختلاف واحد قطعی در کد است؛ علت
+  کامل پاسخ اشتباه حافظه هنوز با آزمایش Context و مدل اثبات نشده است.
+- `AgentService`: تنظیمات پایه tool timeout=45s، workflow timeout=240s،
+  LLM timeout=120s؛ embedding/reranking timeout=180s. زمان ابزار
+  شامل تمام retrieval است و می‌تواند پیش از timeout provider تمام شود.
+  هیچ‌یک از این مقادیر در R02 تغییر نمی‌کند.
+- در آزمایش دستی `search_knowledge` یک بار اجرا شد و سپس
+  `AGENT_TIMEOUT` رخ داد؛ در تکرار فیلم `AGENT_TOOL_TIMEOUT` رخ داد.
+  `list_owned_documents` ابزار صحیح را اجرا کرد (5 نتیجه برای
+  درخواست 2 سند)، ولی `AGENT_INVALID_DECISION` رخ داد.
+  Arguments دقیق و علت تصمیم نامعتبر هنوز تأیید نشده‌اند.
+- برای تشخیص R04، ابتدا زمان جست‌وجوی مستقیم همان سؤال و زمان
+  SSE تا tool_start/tool_result/error و زمان فراخوانی LLM را
+  با مدل‌ها و Corpus ثابت اندازه بگیرید. اگر کافی نبود، Logging
+  محدود به زمان‌ها، مرحله، نوع خطا و شناسه پیگیری اضافه کنید؛
+  Prompt، متن سند، مدل خروجی خام و Secretها را Log نکنید.
+
+وضعیت R02 در زمان ثبت این دستورالعمل: بررسی کد و CI انجام شده؛
+تطابق Profile جدید و اجرای مجدد Baseline محلی هنوز باید تأیید شوند.

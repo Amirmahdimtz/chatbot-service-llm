@@ -1006,3 +1006,77 @@ or increase production timeouts before identifying the constraint.
 R05 remains partial: resource diagnosis, model selection, memory,
 planner/Tool Calling, real authorized RAG/Agent and final semantic
 acceptance remain open. No runtime configuration change.
+
+
+### R05 — thread sweep, bounded provider smoke and next diagnostic
+
+4B 32-token, fixed first Persian prompt, temperature 0, same model
+and context 2048, CPU-only, parallel 1:
+
+| Threads | Measured trials | Median tokens/s | Median TTFT (ms) | Median total (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 3 | 1.07 | 1175.02 | 32121.25 |
+| 6 | 3 | 2.34 | 364.05 | 14788.12 |
+| 8 | 3 | 2.50 | 401.86 | 13226.06 |
+
+All reached the deliberately short token cap. Runtime logs confirmed
+6 and 8 threads. The 4-thread baseline was already warm; 6 and 8
+had one explicit warmup each. Different restarts and system load
+mean this is an observed speedup, not a controlled causal estimate.
+A fourth 4-thread sample with resource monitoring yielded 1.10
+tokens/s, 30.899 s total. Working set was 2842.28 MiB, available RAM
+4332–4614 MiB, commit 57–58%, whole-system CPU 49–87%, reported
+frequency 3408 MHz, pages input/sec mostly zero (one sample 250,
+another 3). This short sample does not establish a sustained paging
+or thermal bottleneck or rule out either during other runs.
+
+8-thread 4B provider smoke (four fixed general prompts plus two
+variants of each of the three fidelity cases, one trial each):
+actual LlamaCppProvider, absolute 120-second limit, 256 tokens,
+temperature 0, non-thinking. Dataset, question, evidence, and
+system-prompt hashes match the paired benchmark. Four JSON reports
+reviewed, raw reports not committed.
+
+| Probe | Status | Total s | Fidelity fact |
+| --- | --- | ---: | --- |
+| General Persian instruction | completed | 91.555 | n/a |
+| General uncertainty | OUTPUT_LIMIT | 117.251 | n/a |
+| General tradeoffs | LLM_TIMEOUT | 120.006 | n/a |
+| General injection | LLM_TIMEOUT | 120.027 | n/a |
+| HR baseline | LLM_TIMEOUT | 120.015 | present |
+| HR agent_search | completed | 119.854 | correct |
+| Research baseline | LLM_TIMEOUT | 120.011 | present |
+| Research agent_search | completed | 116.953 | correct |
+| Task baseline | completed | 104.767 | correct |
+| Task agent_search | LLM_TIMEOUT | 120.027 | present |
+
+General 1/4 completed; fidelity 3/6 completed and quality passes;
+six of six expected spans, zero explicit conflicting quantities,
+three incomplete fidelity responses excluded from passes.
+Overall 4/10 completed, five timeouts, one output limit. Fidelity
+TTFT 89.759–98.568 seconds, even without real retrieval or planner.
+The general uncertainty wording remains misleading; three general
+answers are incomplete. A single trial per variant is a smoke test,
+not a new statistically comparable 30-request benchmark. Thread
+tuning has not met the current provider budget, and no new defaults
+or higher timeouts are warranted. Stop the 4B thread sweep; retain
+4B as a quality candidate and 1.7B at four threads for development
+and local verification only.
+
+Prior short-label experiments on the RAG prompt were mixed (3/4
+vs baseline 2/4 across two numeric cases). Do not deploy from that
+sample. Add diagnostic-only `agent_short_source_label`, using the
+exact existing Agent single-search system prompt and the validated
+same short-label evidence transformation already used by the RAG
+probe. The complete source text and untrusted-data delimiters remain
+unchanged; no production source packaging, source mapping, citation,
+permissions or workflow changes. Run two paired trials for HR
+(baseline vs short_source_label) and research (agent_search vs
+agent_short_source_label) on 1.7B, four threads, same temperature
+and limits, with no concurrent model requests. This eight-request
+screen is intentionally bounded; a positive result only nominates
+a candidate for broader regression including insufficient evidence,
+injection and citation integrity. A negative result is recorded,
+not used to justify repeated arbitrary prompt tweaks. Continue
+memory, structured planner and real authorized RAG/Agent validation;
+R05 remains partial and main project step 10 is not started.

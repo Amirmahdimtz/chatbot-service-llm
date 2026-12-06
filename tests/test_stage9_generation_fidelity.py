@@ -263,3 +263,44 @@ async def test_agent_search_variant_uses_exact_runtime_prompt_and_same_evidence(
     hashes = report["system_prompt_sha256_by_variant"]
     assert set(hashes) == {"baseline", "agent_search"}
     assert hashes["baseline"] != hashes["agent_search"]
+
+
+@pytest.mark.asyncio
+async def test_agent_short_source_label_changes_only_model_visible_label(monkeypatch):
+    from src.core.services.agent.agent_service import AgentService
+    from src.infrastructure.scripts import check_stage9_generation_fidelity as module
+
+    calls = []
+
+    class CapturingProvider:
+        def __init__(self, _config):
+            pass
+
+        async def stream_chat_async(self, message, history=None, system_prompt=None,
+                                    evidence=None):
+            calls.append((message, history, system_prompt, evidence))
+            yield "پنج روز کاری"
+
+    monkeypatch.setattr(module, "LlamaCppProvider", CapturingProvider)
+    report = await run_async(
+        "research-proposal-2", 2, Config(),
+        ("agent_search", "agent_short_source_label"),
+    )
+
+    assert len(calls) == 4
+    original, short = calls[:2]
+    assert original[:3] == short[:3]
+    assert original[2] == AgentService._SINGLE_SEARCH_SYSTEM
+    assert original[3].startswith("[source 1; document=")
+    assert short[3].startswith("[source 1; version=1]")
+    case, _ = load_case("research-proposal-2")
+    assert short[3] == short_source_labeled_evidence(original[3], case)
+    assert original[3].split("<<<UNTRUSTED_EVIDENCE>>>", 1)[1] == short[3].split(
+        "<<<UNTRUSTED_EVIDENCE>>>", 1,
+    )[1]
+    assert calls[2] == short
+    assert calls[3] == original
+    hashes = report["system_prompt_sha256_by_variant"]
+    assert hashes["agent_search"] == hashes["agent_short_source_label"]
+    assert report["short_source_label_evidence_sha256"] != report["evidence_sha256"]
+    assert report["summary"]["agent_short_source_label"]["answer_quality_passes"] == 2

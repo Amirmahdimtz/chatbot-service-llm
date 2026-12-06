@@ -70,6 +70,7 @@ PERSIAN_SYSTEM_PROMPT = (
 VARIANTS = (
     "baseline", "exact_quantity", "persian_system",
     "compact_evidence", "short_source_label", "agent_search",
+    "agent_short_source_label",
 )
 
 
@@ -227,7 +228,8 @@ async def run_async(
     )
     short_evidence = (
         short_source_labeled_evidence(evidence, case)
-        if "short_source_label" in variants else None
+        if any(v in variants for v in ("short_source_label", "agent_short_source_label"))
+        else None
     )
     provider = LlamaCppProvider(config)
     rows = []
@@ -238,14 +240,16 @@ async def run_async(
         for variant in ordered:
             prompt = (
                 PERSIAN_SYSTEM_PROMPT if variant == "persian_system"
-                else AgentService._SINGLE_SEARCH_SYSTEM if variant == "agent_search"
+                else AgentService._SINGLE_SEARCH_SYSTEM
+                if variant in ("agent_search", "agent_short_source_label")
                 else system_prompt + VERBATIM_PROMPT_ADDITION if variant == "exact_quantity"
                 else system_prompt
             )
             prompt_hashes[variant] = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
             current_evidence = (
                 compact_evidence if variant == "compact_evidence"
-                else short_evidence if variant == "short_source_label"
+                else short_evidence
+                if variant in ("short_source_label", "agent_short_source_label")
                 else evidence
             )
             row = await measure_async(provider, case_id, case["question"],

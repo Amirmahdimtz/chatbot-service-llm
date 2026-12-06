@@ -228,3 +228,34 @@ def test_agent_internal_permission_and_conversation_idor(app, monkeypatch):
         assert client.post("/api/v1/chat/stream", json={
             "scenario": "agent_qa", "message": "cross tenant", "conversation_id": cid,
         }, headers=HEADERS).status_code == 404
+
+
+def test_explicit_owned_list_api_completes_and_persists_without_llm(app, monkeypatch):
+    calls, _ = model_stubs(monkeypatch, [])
+    with TestClient(app) as client:
+        for index in range(3):
+            created = client.post("/api/v1/knowledge/", json={
+                "title": f"Synthetic document {index}", "source_type": "txt", "audience": "public",
+            }, headers=HEADERS)
+            assert created.status_code == 201
+        response = client.post("/api/v1/chat/stream", json={
+            "scenario": "agent_qa", "message": "دو سند متعلق به من را فهرست کن.",
+        }, headers=HEADERS)
+        assert response.status_code == 200
+        trace = events(response)
+        assert [name for name, _ in trace] == [
+            "message_start", "tool_start", "tool_result", "delta", "message_end",
+        ]
+        assert trace[1][1]["tool"] == "list_owned_documents"
+        assert trace[2][1]["item_count"] == 2
+        assert trace[-1][1]["status"] == "completed"
+        assert trace[-1][1]["response_type"] == "agent_generated"
+        assert calls == []
+        answer = trace[3][1]["text"]
+        assert answer.count("Synthetic document ") == 2
+        assert "اسناد دیگری" in answer
+        cid = trace[0][1]["conversation_id"]
+        saved = client.get(f"/api/v1/conversation/{cid}", headers=HEADERS)
+        assert saved.status_code == 200
+        assert [msg["status"] for msg in saved.json()["messages"]] == ["completed", "completed"]
+        assert saved.json()["messages"][-1]["content"] == answer

@@ -157,3 +157,35 @@ docker compose --project-name stage7-validation logs --tail 80 app
 Report test pass/fail output, only sanitized SSE event names/tool names/error codes, model build/flags and whether `response_format` selection succeeded. Check `LLM_BAD_RESPONSE` for malformed JSON or model-template mismatch, `LLM_BUSY` for occupied CPU model slot, `AGENT_LIMIT` for small-model failure to finish, and `AGENT_TOOL_DENIED` for missing trusted permission. Do not expose `.env` contents. Stage 7's development scope was **accepted on Windows on 2026-11-15**, at commit `329342514a66c36095acc4790d9c1d0f69fa2865`. The local Qwen3 model executed both read-only tools in the authorized synthetic public scope: `search_knowledge` produced zero sources against an uninitialized Qdrant deployment, and `list_owned_documents` returned zero owned documents. The Agent emitted a factual Persian `delta`, then `message_end(status=completed,response_type=agent_generated)`, without a third planner call, in **48.32 seconds**. The local Stage 7 suite reported **31 passed, 1 non-failing deprecation warning**; the same commit's GitHub Actions passed **201 tests, 2 skipped** on both Python 3.11 and 3.12, plus Windows and infrastructure checks. Prior Windows history inspection confirmed a scoped conversation with user/assistant messages both completed and assistant content persisted. This confirms tool selection and execution, bounded workflow, SSE finalization and local persistence in the tested path. It does **not** establish live-model citation quality with nonempty indexed sources, production SSO/tenant isolation, or sustained CPU latency. Nonempty-citation E2E with synthetic indexed documents and performance benchmarking belong to Stage 9 acceptance, not an assertion of production readiness.
 
 No destructive commands, volume deletion, database resets, force push or new production credentials are required.
+
+
+## R04 — measured CPU-only failures and targeted repair (2026-12-06)
+
+Windows on `0ea53d1`: 330 tests passed, 3 skipped; both tools selected
+correctly but both nonempty Runtime cases failed. Direct search took
+32.43 s. Agent search spent 77.244 s in planning and hit its 45.009 s
+tool deadline. Document listing spent 7.410 s planning, 0.039 s in SQL,
+56.682 s in a second plan, and 120.008 s in final generation before
+`LLM_TIMEOUT`. Five documents were returned for a request for two.
+
+A narrowly anchored explicit numbered owned-document list (Persian
+number words or Arabic/Persian/ASCII digits 1..10; supported numeric
+English form) now selects the existing allowlisted tool in Core and
+renders the validated scoped titles deterministically. It executes one
+tool, honors the validated limit and reports whether more exist. No
+model invocation is needed for that simple operation; ambiguous or
+compound requests retain the existing model-driven multi-tool path.
+This is not a general natural-language parser, a permission bypass, or
+a fabricated response. The normal tool-result size limit and SSE/
+persistence contracts remain in place.
+
+Only development `agent.search_tool_timeout` and
+`agent.qa_workflow_timeout` increase to 90 and 360 seconds respectively
+as a bounded CPU-only trial. Production remains 45/240 seconds,
+ordinary tool timeout 45, structured scenario workflow 240,
+LLM timeout 120. Other budgets, model and retrieval configuration
+are unchanged. The planner is instructed to reuse the original
+self-contained query and final factual prose is requested to be short.
+Neither prompt instruction guarantees model compliance. Search timing
+and successful nonempty answer/citations must be verified on Windows;
+provider-level retrieval profiling is needed if the search remains slow.

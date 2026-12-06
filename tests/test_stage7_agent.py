@@ -292,3 +292,99 @@ async def test_empty_knowledge_search_stays_bounded_and_never_invents_sources():
     assert "شواهد کافی" in events[-1].payload["text"]
     assert not any(event.name == "sources" for event in events)
     assert model.final == []
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("دو سند متعلق به من را فهرست کن.", 2),
+    ("۲ سند متعلق به من را فهرست کن", 2),
+    ("لطفاً ٣ سند متعلق به من را نمایش بده.", 3),
+    ("ده سند متعلق به من را لیست کن", 10),
+    ("List 2 of my documents.", 2),
+    ("11 سند متعلق به من را فهرست کن.", None),
+    ("دو سند متعلق به دیگران را فهرست کن.", None),
+    ("دو سند متعلق به من را فهرست کن و محتوای آن‌ها را تحلیل کن.", None),
+    ("دو سند متعلق به من را فهرست نکن.", None),
+    ("اگر دو سند متعلق به من را فهرست کن بگویم چه می‌شود؟", None),
+])
+def test_explicit_owned_list_parser_is_anchored_and_bounded(message, expected):
+    assert AgentService._explicit_list_limit(message) == expected
+
+
+@pytest.mark.asyncio
+async def test_explicit_two_document_list_executes_scoped_tool_without_llm():
+    agent, _, model, rag, knowledge = stack([])
+    first_id, second_id = str(uuid4()), str(uuid4())
+
+    async def list_async(identity, limit, offset):
+        knowledge.scopes.append((identity, limit, offset))
+        return [
+            SimpleNamespace(id=first_id, title="Synthetic first", status="approved", version=1),
+            SimpleNamespace(id=second_id, title="Synthetic second", status="approved", version=1),
+        ], True
+
+    knowledge.list_async = list_async
+    events = await collect_async(agent.run_async(
+        "دو سند متعلق به من را فهرست کن.", [], PUBLIC, "agent_qa",
+    ))
+    assert [event.name for event in events] == ["tool_start", "tool_result", "delta"]
+    assert events[0].payload["tool"] == "list_owned_documents"
+    assert events[1].payload["item_count"] == 2
+    assert knowledge.scopes == [(PUBLIC, 2, 0)]
+    assert model.plans == model.final == rag.scopes == []
+    answer = events[-1].payload["text"]
+    assert "1. Synthetic first" in answer and "2. Synthetic second" in answer
+    assert "اسناد دیگری" in answer
+    assert first_id not in answer and second_id not in answer
+    assert agent._slots._value == 1
+
+
+@pytest.mark.asyncio
+async def test_explicit_list_still_rejects_untrusted_identity():
+    agent, _, model, _, knowledge = stack([])
+    with pytest.raises(AgentError, match="AGENT_TOOL_DENIED"):
+        await collect_async(agent.run_async(
+            "دو سند متعلق به من را فهرست کن.", [], ChatIdentity("user", "public", tenant_id="forged"), "agent_qa",
+        ))
+    assert knowledge.scopes == model.plans == model.final == []
+
+
+@pytest.mark.asyncio
+async def test_registry_rejects_document_count_above_validated_limit():
+    _, registry, _, _, knowledge = stack([])
+
+    async def too_many(*args):
+        return [SimpleNamespace(id=str(uuid4()), title="Synthetic", status="approved", version=1)] * 3, False
+
+    knowledge.list_async = too_many
+    with pytest.raises(AgentToolError, match="AGENT_TOOL_FAILED"):
+        await registry.run_async("list_owned_documents", {"limit": 2}, PUBLIC, "agent_qa")
+
+
+@pytest.mark.asyncio
+async def test_search_budget_is_independent_from_sql_tool_budget():
+    agent, _, model, rag, _ = stack(
+        [tool("search_knowledge", {"query": "policy"}), finish()],
+        Config(agent_tool_timeout=1, agent_search_tool_timeout=3,
+               agent_workflow_timeout=2, agent_qa_workflow_timeout=5),
+    )
+    original = rag.prepare_async
+
+    async def slow(identity, query):
+        await asyncio.sleep(1.05)
+        return await original(identity, query)
+
+    rag.prepare_async = slow
+    events = await collect_async(agent.run_async("policy", [], PUBLIC, "agent_qa"))
+    assert [event.name for event in events] == ["tool_start", "tool_result", "sources", "delta"]
+    assert len(model.final) == 1
+    assert agent._slots._value == 1
+
+
+@pytest.mark.parametrize("conf", [
+    Config(agent_search_tool_timeout=181),
+    Config(agent_search_tool_timeout=90, agent_qa_workflow_timeout=90),
+    Config(agent_qa_workflow_timeout=601),
+])
+def test_invalid_agent_qa_timeouts_fail_fast(conf):
+    with pytest.raises(ValueError):
+        stack([], conf)

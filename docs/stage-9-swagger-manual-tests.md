@@ -290,3 +290,16 @@ anonymous=401 و باقی‌ماندن هر شش پیام مرتب completed ت�
 R01 تا R03 در محدوده اصلاحات پذیرفته شدند. از این پس تست‌های
 Runtime با PowerShell یا Python و خروجی پاک‌سازی‌شده انجام شوند؛
 Curl تولیدشده Swagger نباید ارسال شود. هیچ Secret در این سند ثبت نشده است.
+
+
+### R04 — اندازه‌گیری Runtime روی Windows (2026-12-06)
+
+Commit `0ea53d1`: CI و ۳۳۰ تست موفق/۳ skipped؛ هر سه مدل HTTP 200،
+Direct Retrieval = 32.43s با سند صحیح رتبه اول. Agent Search:
+Planner=77.244s، Tool=45.009s، `AGENT_TOOL_TIMEOUT`؛ علت توقف سقف
+Tool تأیید شد اما توزیع زمان بین Embedding/Rerank هنوز نامشخص است.
+Agent List: Planner=7.410s، SQL=0.039s، Planner 2=56.682s،
+Final=120.008s، `LLM_TIMEOUT`؛ ۵ سند به‌جای ۲. مسیر قطعی محدود
+فهرست صریح و بودجه آزمایشی search=90s و qa workflow=360s فقط در
+Development برای بررسی مجدد اعمال شد. Production، LLM timeout،
+Scope و مدل‌ها بدون تغییر؛ پذیرش Runtime باز.

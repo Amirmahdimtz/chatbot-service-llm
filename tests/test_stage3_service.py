@@ -109,7 +109,8 @@ async def test_cancel_scope_does_not_interrupt_terminal_db_cleanup():
             return await super().finalize_async(message_id, identity, status, content)
 
     conversations = SlowConversationStub()
-    stream = ChatService(StreamProvider(["سلام", " دنیا"]), Config(), conversations, ScenarioRouterService(), None).stream_async(
+    # The direct route does not use RAG or Agent; explicitly supply both test dependencies.
+    stream = ChatService(StreamProvider(["سلام", " دنیا"]), Config(), conversations, ScenarioRouterService(), None, None).stream_async(
         "سلام", uuid4(), uuid4(), uuid4(), IDENTITY
     )
     async with anyio.create_task_group() as group:

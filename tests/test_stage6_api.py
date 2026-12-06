@@ -59,6 +59,10 @@ def install_rag_mocks(monkeypatch, results, captured):
         yield "متن پاسخ فارسی"
 
     monkeypatch.setattr(KnowledgeIndexService, "retrieve_async", retrieve_async)
+    async def count_text_tokens_async(self, texts):
+        return [len(text.encode("utf-8")) for text in texts]
+
+    monkeypatch.setattr(LlamaCppProvider, "count_text_tokens_async", count_text_tokens_async)
     monkeypatch.setattr(LlamaCppProvider, "stream_chat_async", stream_chat_async)
 
 

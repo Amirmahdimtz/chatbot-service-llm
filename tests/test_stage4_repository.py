@@ -138,3 +138,36 @@ async def test_message_fk_unique_sequence_and_transaction_rollback(persistence):
             await session.commit()
         await session.rollback()
     assert len((await service.history_async(conversation.id, identity, 10, 0))[0]) == 2
+
+
+@pytest.mark.asyncio
+async def test_prior_context_keeps_completed_adjacent_pairs_and_scope(persistence):
+    ctx, service, _, _ = persistence
+    alice = ChatIdentity("alice", "public")
+    conversation = await service.create_async(alice)
+    for question, status in (
+        ("first", "completed"), ("failed", "failed"),
+        ("cancelled", "cancelled"), ("inflight", None),
+        ("last", "completed"),
+    ):
+        _, message_id = await service.start_exchange_async(question, alice, conversation.id)
+        if status:
+            assert await service.finalize_async(message_id, alice, status, question + " reply")
+    _, current = await service.start_exchange_async("current", alice, conversation.id)
+    expected = [
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "first reply"},
+        {"role": "user", "content": "last"},
+        {"role": "assistant", "content": "last reply"},
+    ]
+    assert await service.prior_context_async(current, alice) == expected
+    repository = ChatMessageRepository(ctx)
+    assert await repository.get_prior_context_async(current, "alice", "public", limit=3) == expected[-2:]
+    assert await repository.get_prior_context_async(current, "alice", "public", limit=0) == []
+    with pytest.raises(ResourceNotFound):
+        await service.prior_context_async(current, ChatIdentity("bob", "public"))
+    records, more = await service.history_async(conversation.id, alice, 100, 0)
+    assert not more and len(records) == 12
+    assert [record.status for record in records if record.role == "assistant"] == [
+        "completed", "failed", "cancelled", "streaming", "completed", "streaming",
+    ]

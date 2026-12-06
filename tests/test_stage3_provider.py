@@ -207,3 +207,58 @@ def test_nonthinking_config_requires_explicit_boolean(value):
         LlamaCppProvider(StubConfig({
             "llm.base_url": "http://localhost:8080", "llm.enable_thinking": value
         }))
+
+
+@pytest.mark.asyncio
+async def test_history_tokenizer_uses_local_endpoint_auth_and_content_counts(monkeypatch):
+    seen = []
+
+    def handler(request):
+        assert request.url.path == "/tokenize"
+        assert request.headers["Authorization"] == "Bearer synthetic-test-key"
+        body = json.loads(request.content)
+        seen.append(body)
+        return httpx.Response(200, json={"tokens": [10, 20] if body["content"] == "سلام" else [30]})
+
+    configure_transport(monkeypatch, handler)
+    runtime = LlamaCppProvider(StubConfig({"llm.base_url": "http://localhost:8080",
+                                         "llm.api_key": "synthetic-test-key"}))
+    assert await runtime.count_text_tokens_async(["سلام", "answer"]) == [2, 1]
+    assert seen == [
+        {"content": "سلام", "add_special": False, "parse_special": False, "with_pieces": False},
+        {"content": "answer", "add_special": False, "parse_special": False, "with_pieces": False},
+    ]
+    assert await runtime.count_text_tokens_async([]) == []
+    assert len(seen) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,payload", [
+    (404, {}), (503, {}), (200, {"tokens": [True]}),
+    (200, {"tokens": [-1]}), (200, {"tokens": []}),
+    (200, {"tokens": "invalid"}), (200, []),
+])
+async def test_history_tokenizer_rejects_unavailable_or_invalid_result(monkeypatch, status, payload):
+    configure_transport(monkeypatch, lambda req: httpx.Response(status, json=payload))
+    assert await provider().count_text_tokens_async(["سلام"]) is None
+
+
+@pytest.mark.asyncio
+async def test_history_tokenizer_discards_partial_count_on_transport_failure(monkeypatch):
+    def handler(request):
+        if json.loads(request.content)["content"] == "second":
+            raise httpx.ConnectError("unavailable", request=request)
+        return httpx.Response(200, json={"tokens": [1]})
+
+    configure_transport(monkeypatch, handler)
+    assert await provider().count_text_tokens_async(["first", "second"]) is None
+
+
+@pytest.mark.asyncio
+async def test_history_tokenizer_timeout_falls_back(monkeypatch):
+    async def handler(request):
+        await asyncio.sleep(1)
+        return httpx.Response(200, json={"tokens": [1]})
+
+    configure_transport(monkeypatch, handler)
+    assert await provider().count_text_tokens_async(["synthetic"]) is None

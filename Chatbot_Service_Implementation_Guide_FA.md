@@ -2,7 +2,7 @@
 
 > **نام فایل:** `Chatbot_Service_Implementation_Guide_FA.md`  
 > **پروژه:** `chatbot-service-llm`  
-> **نسخه سند:** `1.6.18`  
+> **نسخه سند:** `1.6.19`  
 > **تاریخ تدوین:** `2026-11-10`  
 > **وضعیت:** قرارداد محصول و تصمیم‌های معماری مورد توافق؛ برخی تنظیمات مدل و استقرار محلی تا زمان Benchmark قابل اصلاح هستند.  
 > **سند همراه و الزامی:** `Service_Architecture_Guide_FA.md`
@@ -479,6 +479,7 @@ Upload
 - API تاریخچه و فهرست مکالمات تنها بر مبنای هویت معتبر سمت سرور، با Pagination و ترتیب قطعی Query می‌شوند.
 - Summary خودکار مکالمه و سیاست حذف/Retention نهایی هنوز تصمیم قطعی ندارند؛ هیچ DELETE مخربی در مرحله ۴ ارائه نشده است.
 - پاسخ‌های فعلی LLM تنها تعداد محدود پیام‌های completed قبلی را دریافت می‌کنند؛ پاسخ ناموفق یا نیمه‌کاره وارد Context پاسخ بعدی نمی‌شود.
+- اصلاح R03 (2026-12-06): انتخاب آخرین جفت‌های User/Assistant کامل و مجاور (حداکثر ۵ Turn به‌صورت پیش‌فرض)، بدون انتقال پیام User متعلق به Turn ناموفق، لغوشده یا در حال پردازش. شمارش متن با `/tokenize` مدل محلی و رزرو تقریبی ۸ Token برای هر Message در بودجه موجود ۲۵۶؛ در صورت عدم دسترسی به Tokenizer، برآورد محافظه‌کارانه UTF-8 Byte همراه Warning بدون محتوای پیام. این برآورد تضمین ظرفیت کل Prompt یا Summary بلندمدت نیست. ذخیره History و Ownership بدون تغییر؛ پذیرش معنایی مدل و Runtime محلی باز است.
 
 ## ۹. حافظه مکالمه و مدیریت Context
 
@@ -844,6 +845,7 @@ storage:
 | 2026-11-15 | Stage 9 isolated synthetic evaluation | Dataset نسخه‌دار تمام هفت سناریو با Oracle؛ Seed فقط در DB نام‌گذاری‌شده آزمایشی و با Marker صریح، بدون حذف یا overwrite داده متعلق به دیگران | Stage 9 implementation; Local confirmation pending |
 | 2026-11-15 | Stage 9 real local model benchmark | Stream واقعی llama.cpp روی loopback، Warm-up، TTFT/Latency p50/p95؛ token/s فقط با usage واقعی؛ Mock و نتایج CPU/RAM جدا می‌مانند | local 1.7B benchmark passed; quality/resource acceptance pending |
 | 2026-11-15 | Stage 9 Persian answer quality review | مدل سبک Qwen3-1.7B در هشت درخواست بدون خطای HTTP و با ۶ پایان طبیعی/۲ پایان به‌علت سقف توکن اجرا شد؛ در داوری چهار Prompt، کیفیت فارسی و تبعیت دقیق از دستور کافی نبود. Baseline عملیاتی بودن به معنی پذیرش کیفیت یا امنیت نیست؛ هرگونه تعویض مدل پس از A/B کنترل‌شده و سنجش منابع انجام شود؛ فعلاً Production unchanged | observed acceptance gap; no model switch approved |
+| 2026-12-06 | R03 conversation history repair before Stage 10 | پس از Baseline محلی ۳۱۰ تست موفق و تطابق Profile، محاسبه Byte به‌جای Token و احتمال قطع Turn شناسایی شد. Tokenizer مدل محلی با fallback محافظه‌کارانه و انتخاب جفت‌های کامل، بدون تغییر بودجه ۲۵۶، مدل، API یا Migration پیاده‌سازی شد؛ محتوای History و Secretها Log نمی‌شوند. | implementation; Windows and real LLM validation pending |
 | 2026-11-29 | Swagger API manual verification after Stage 9 | برای تست دستی با Swagger، OpenAPI مسیرهای محافظت‌شده از HTTP Bearer scheme اختیاری (`auto_error=False`) استفاده می‌کند تا Swagger بتواند Header را ارسال کند؛ کنترل حقیقی هویت و Permission همچنان به `ChatIdentityService` و Controllerها تعلق دارد و بدون توکن، `401` برقرار است. `/health` بدون احراز هویت باقی می‌ماند؛ راهنمای آزمایش Public و جداسازی داده مصنوعی Benchmark اضافه شد. Stage 10 آغاز نشده است | development-only manual testing; no permission bypass |
 | 2026-11-29 | Stage 9 Windows and CI software acceptance verified | کاربر روی Commit `e5ac86d83b5a5133d0dcd42e5705e2eb74db0790` اجرای `compileall` موفق، ۵۰ تست هدفمند موفق، مجموعه کامل با ۳۰۸ موفق/۳ skipped، تاریخچه Alembic تا `20261115_04` و سلامت سه سرویس Docker ایزوله را گزارش کرد؛ CI همان Commit برای هر دو Python، Windows و Infrastructure موفق است. معیارهای نرم‌افزاری مرحله ۹ محقق شده‌اند. هشدار سازگاری Starlette/httpx و موارد skipped مستند شده‌اند و مدل 1.7B و SLA سرور Production همچنان تأیید نشده‌اند؛ شروع مرحله ۱۰ منوط به درخواست بعدی کاربر است | `completed` (Stage 9 software); Production model/deployment not accepted |
 | 2026-11-29 | Stage 9 software delivery versus model deployment acceptance | طبق تصمیم صریح کاربر، قبولی Backend/API/RAG/SSE/Seed/Security و Benchmarks مرحله ۹ مستقل از دقت و سرعت مدل کم‌مصرف توسعه سنجیده می‌شود. محدودیت عددی واقعی `Qwen3-1.7B-Q4_K_M` و Latency پردازنده i7-6700 به‌عنوان ریسک مستند به اعتبارسنجی مدل و SLA سرور مقصد منتقل می‌شود، بدون ادعای تأیید مدل برای Production. آزمون تکمیلی چندمنبعی RAG→SSE→History، توقف مدل با `OUTPUT_LIMIT` و نبود شواهد در سطح API افزوده شد. هیچ قرارداد API، Migration، Prompt یا دسترسی Production تغییر نکرد | تکمیل نرم‌افزار در انتظار CI و آزمون Windows؛ Production model not accepted |
@@ -940,6 +942,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.19` | `2026-12-06` | ثبت R03: اصلاح انتخاب Turn کامل و شمارش Tokenهای تاریخچه با Tokenizer محلی، حفظ قرارداد و داده؛ اعتبارسنجی محلی باز. |
 | `1.6.18` | `2026-11-29` | افزودن پشتیبانی Swagger Bearer Authorize برای تست دستی API همراه آزمون عدم تغییر مرز امنیتی و راهنمای اجرای Development با داده مصنوعی؛ بدون شروع مرحله ۱۰. |
 | `1.6.17` | `2026-11-29` | ثبت قبولی عملی مرحله ۹ نرم‌افزار براساس ۵۰ تست هدفمند، ۳۰۸ تست موفق/۳ skipped در Windows و CI کامل، با تفکیک ریسک کیفیت LLM و SLA استقرار. |
 | `1.6.16` | `2026-11-29` | تفکیک معیار پذیرش نرم‌افزار مرحله ۹ از سنجش مدل/سرور؛ تکمیل آزمون‌های E2E چندمنبعی و گزارش تحویل مستقل، با حفظ fail-closed و ثبت ریسک مدل موجود. |

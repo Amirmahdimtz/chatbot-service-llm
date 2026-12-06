@@ -121,3 +121,93 @@ async def test_cancel_scope_does_not_interrupt_terminal_db_cleanup():
 
         group.start_soon(disconnect_async)
     assert conversations.results == [("cancelled", "سلام")]
+
+
+class HistoryProvider(StreamProvider):
+    def __init__(self, counts):
+        super().__init__(["پاسخ"])
+        self.counts = counts
+        self.tokenizer_inputs = []
+        self.history = None
+
+    async def count_text_tokens_async(self, texts):
+        self.tokenizer_inputs.append(texts)
+        return self.counts
+
+    async def stream_chat_async(self, message, history=None):
+        self.history = history
+        async for delta in super().stream_chat_async(message, history):
+            yield delta
+
+
+class HistoryConfig(Config):
+    def __init__(self, budget):
+        self.budget = budget
+
+    def get(self, key, default=None):
+        return self.budget if key == "llm.history_token_budget" else default
+
+
+@pytest.mark.asyncio
+async def test_persian_memory_regression_uses_tokenizer_not_utf8_length():
+    history = [
+        {"role": "user", "content": "سلام، خودت را در دو جمله به زبان فارسی معرفی کن."},
+        {"role": "assistant", "content": "سلام، من یک ربات هست که می‌تونم با جملات ساده و واضح با شما ارتباط بگیرم."},
+        {"role": "user", "content": "نام من آرمان است، ۳۰ سال دارم و برنامه‌نویس پایتون هستم. این اطلاعات را به خاطر بسپار."},
+        {"role": "assistant", "content": "سلام آرمان، اطلاعات خود را به خاطر بسپارم. من یک ربات هستم که می‌تونم با جملات ساده و واضح با شما ارتباط بگیرم."},
+    ]
+    assert sum(len(item["content"].encode("utf-8")) for item in history) > 256
+
+    class Conversations(ConversationStub):
+        async def prior_context_async(self, message_id, identity):
+            return history
+
+    provider = HistoryProvider([16, 29, 34, 45])
+    conversations = Conversations()
+    service = ChatService(provider, Config(), conversations, ScenarioRouterService(), None, None)
+    events = [event async for event in service.stream_async(
+        "سلام", uuid4(), uuid4(), uuid4(), IDENTITY,
+    )]
+    assert provider.history == history
+    assert provider.tokenizer_inputs == [[item["content"] for item in history]]
+    assert events[-1].payload["status"] == "completed"
+    assert conversations.results == [("completed", "پاسخ")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget,expected", [(66, 4), (40, 2), (39, 0), (0, 0)])
+async def test_history_budget_keeps_whole_recent_exchanges(budget, expected):
+    history = [{"role": role, "content": text} for role, text in (
+        ("user", "old"), ("assistant", "reply"),
+        ("user", "recent"), ("assistant", "answer"),
+    )]
+    provider = HistoryProvider([5, 5, 12, 12])
+    service = ChatService(provider, HistoryConfig(budget), ConversationStub(),
+                          ScenarioRouterService(), None, None)
+    assert await service._recent_history_async(history) == (history[-expected:] if expected else [])
+    if budget == 0:
+        assert provider.tokenizer_inputs == []
+
+
+@pytest.mark.asyncio
+async def test_history_tokenizer_fallback_is_bounded_and_never_orphans(caplog):
+    history = [{"role": "user", "content": "قدیمی" * 10},
+               {"role": "assistant", "content": "پاسخ"},
+               {"role": "user", "content": "سلام"},
+               {"role": "assistant", "content": "سلام"}]
+    provider = HistoryProvider(None)
+    service = ChatService(provider, HistoryConfig(40), ConversationStub(),
+                          ScenarioRouterService(), None, None)
+    assert await service._recent_history_async(history) == history[-2:]
+    assert "conservative byte budget" in caplog.text
+    assert "قدیمی" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_history_rejects_malformed_pairs_without_tokenizing():
+    provider = HistoryProvider([1])
+    service = ChatService(provider, Config(), ConversationStub(),
+                          ScenarioRouterService(), None, None)
+    assert await service._recent_history_async([{"role": "assistant", "content": "orphan"}]) == []
+    assert await service._recent_history_async([]) == []
+    assert provider.tokenizer_inputs == []

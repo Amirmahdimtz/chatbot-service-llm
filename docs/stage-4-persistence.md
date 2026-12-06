@@ -26,8 +26,15 @@ rejected; untrusted request-body owner claims are rejected by Pydantic DTOs.
   continue an owned conversation. The `message_start` event includes real
   persisted conversation/message UUIDs; `delta` remains UTF-8, and
   `message_end` is emitted only after a terminal DB update. The LLM context
-  contains a bounded number of previous **completed** user/assistant turns.
-  A failed/aborted answer may retain partial text but is never marked complete.
+  contains a bounded chronological suffix of previous **complete exchanges**
+  (both user and adjacent assistant completed, up to 5 pairs by default).
+  R03 counts message content with the local llama.cpp `/tokenize` endpoint plus
+  an 8-token per-message template reserve, under the existing 256 history budget.
+  If the tokenizer is unavailable, the bounded UTF-8 byte fallback is used and
+  a content-free warning is logged. Oversized pairs are omitted together.
+  Failed, cancelled and streaming exchanges remain in durable API history but
+  do not enter model context. This is not full rendered-prompt accounting or a
+  long-term conversation summary; model quality still needs local evaluation.
 - `POST /api/v1/feedback/` with
   `{"message_id":"<assistant-uuid>","kind":"incorrect","comment":"Synthetic"}`
   registers one feedback per actor and **completed assistant** message (201).

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+import logging
 from anyio import CancelScope
 from uuid import UUID
 
@@ -16,6 +17,9 @@ from src.core.services.scenarios.scenario_service import ScenarioService
 from src.infrastructure.di.inject import inject
 from src.infrastructure.providers.llm.llama_cpp_provider import LlamaCppProvider, LlmStreamError
 from src.infrastructure.utils.config_reader import ConfigReader
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -76,17 +80,44 @@ class ChatService:
         self._router.route(scenario, identity)
         return await self._conversations.start_exchange_async(message, identity, conversation_id)
 
-    def _recent_history(self, history: list[dict[str, str]]) -> list[dict[str, str]]:
+    async def _recent_history_async(self, history: list[dict[str, str]]) -> list[dict[str, str]]:
+        """Keep a chronological suffix of complete exchanges within the history budget."""
+        if not history or not self._history_budget:
+            return []
+        if len(history) % 2 or any(
+            item.get("role") != ("user" if index % 2 == 0 else "assistant")
+            or not isinstance(item.get("content"), str)
+            for index, item in enumerate(history)
+        ):
+            logger.warning("Ignoring malformed conversation history")
+            return []
+
+        contents = [item["content"] for item in history]
+        counts = await self._provider.count_text_tokens_async(contents)
+        source = "tokenizer"
+        if counts is None:
+            # Older/unavailable tokenizer: conservative byte-based fallback, not an
+            # exact token count. Do not silently relax the configured history limit.
+            counts = [len(content.encode("utf-8")) for content in contents]
+            source = "utf8_fallback"
+            logger.warning("History tokenizer unavailable; using conservative byte budget")
+        # Reserve space for role labels and chat-template markers. This is a
+        # history-only estimate, not the exact length of the full rendered prompt.
+        costs = [count + 8 for count in counts]
         remaining = self._history_budget
-        selected: list[dict[str, str]] = []
-        for item in reversed(history):
-            content = item.get("content", "")
-            cost = len(content.encode("utf-8"))
+        start = len(history)
+        while start >= 2:
+            cost = costs[start - 2] + costs[start - 1]
             if cost > remaining:
                 break
-            selected.append(item)
             remaining -= cost
-        return list(reversed(selected))
+            start -= 2
+        logger.info(
+            "History selected: available_messages=%d selected_messages=%d budget=%d used=%d source=%s",
+            len(history), len(history) - start, self._history_budget,
+            self._history_budget - remaining, source,
+        )
+        return history[start:]
 
     async def stream_async(
         self, message: str, request_id: UUID, message_id: UUID,
@@ -106,7 +137,7 @@ class ChatService:
                 "conversation_id": str(conversation_id), "role": "assistant",
                 "scenario": route.scenario, "route": route.path,
             })
-            history = self._recent_history(await self._conversations.prior_context_async(str(message_id), identity))
+            history = await self._conversations.prior_context_async(str(message_id), identity)
             if route.scenario == "religious_qa":
                 if scenario_service is None:
                     raise RuntimeError("Scenario service unavailable")
@@ -122,6 +153,7 @@ class ChatService:
                     yield ChatEvent("sources", {"documents": documents, "references": references})
                 yield ChatEvent("scenario_result", {"result": structured_result})
                 if response_type == "rag_generated":
+                    history = await self._recent_history_async(history)
                     iterator = self._provider.stream_chat_async(
                         message, history=history, system_prompt=self._rag.SYSTEM_PROMPT,
                         evidence=decision.evidence,
@@ -154,6 +186,7 @@ class ChatService:
                 if context.sources:
                     yield ChatEvent("sources", {"documents": list(context.sources)})
                     response_type = "rag_generated"
+                    history = await self._recent_history_async(history)
                     iterator = self._provider.stream_chat_async(
                         message, history=history, system_prompt=self._rag.SYSTEM_PROMPT,
                         evidence=context.evidence,
@@ -168,6 +201,7 @@ class ChatService:
                     yield ChatEvent("delta", {"text": text})
             elif route.path == "agent":
                 response_type = "agent_generated"
+                history = await self._recent_history_async(history)
                 iterator = self._agent.run_async(message, history, identity, route.scenario)
                 async for agent_event in iterator:
                     if agent_event.name == "delta":
@@ -178,6 +212,7 @@ class ChatService:
                         chunks.append(delta)
                     yield ChatEvent(agent_event.name, agent_event.payload)
             else:
+                history = await self._recent_history_async(history)
                 iterator = (self._provider.stream_chat_async(message, history=history)
                             if history else self._provider.stream_chat_async(message))
             if iterator is not None and route.path != "agent":

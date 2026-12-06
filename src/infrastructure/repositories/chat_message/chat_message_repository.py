@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import select
+from sqlalchemy.orm import aliased
 from src.core.services.errors import ResourceNotFound
 from src.infrastructure.context.sql_db.psql_dbcontext import PsqlDbContext
 from src.infrastructure.di.inject import inject
@@ -88,16 +89,29 @@ class ChatMessageRepository(BaseRepository[ChatMessage]):
             )
             if current is None:
                 raise ResourceNotFound("Message not found")
-            # The current user input sits immediately before the reserved assistant slot.
-            previous = list((await session.scalars(
-                select(ChatMessage).where(
+            # Join actual adjacent messages within the scoped conversation. A failed,
+            # cancelled or still-streaming exchange stays in durable history but is
+            # not model context. The current user input is excluded as before.
+            user = aliased(ChatMessage)
+            previous = (await session.execute(
+                select(user.content, ChatMessage.content).select_from(ChatMessage)
+                .join(user, (user.conversation_id == ChatMessage.conversation_id)
+                      & (user.sequence == ChatMessage.sequence - 1))
+                .where(
                     ChatMessage.conversation_id == current.conversation_id,
                     ChatMessage.sequence < current.sequence - 1,
-                    ChatMessage.status == "completed",
-                    ChatMessage.role.in_(("user", "assistant"))
-                ).order_by(ChatMessage.sequence.desc()).limit(limit)
-            )).all())
-            return [{"role": item.role, "content": item.content} for item in reversed(previous)]
+                    ChatMessage.role == "assistant", ChatMessage.status == "completed",
+                    user.role == "user", user.status == "completed",
+                ).order_by(ChatMessage.sequence.desc()).limit(max(0, limit // 2))
+            )).all()
+            return [
+                message
+                for user_text, assistant_text in reversed(previous)
+                for message in (
+                    {"role": "user", "content": user_text},
+                    {"role": "assistant", "content": assistant_text},
+                )
+            ]
 
     async def list_scoped_async(
         self, conversation_id: str, owner_id: str, audience: str, limit: int, offset: int

@@ -118,7 +118,8 @@ class Conversations:
         return str(uuid4()), str(uuid4())
 
     async def prior_context_async(self, message_id, identity):
-        return [{"role": "user", "content": "پرسش قبلی"}]
+        return [{"role": "user", "content": "پرسش قبلی"},
+                {"role": "assistant", "content": "پاسخ قبلی"}]
 
     async def finalize_async(self, message_id, identity, status, content):
         self.saved.append((status, content))
@@ -129,6 +130,9 @@ class Provider:
     def __init__(self, fail=False):
         self.requests = []
         self.fail = fail
+
+    async def count_text_tokens_async(self, texts):
+        return [len(text.encode("utf-8")) for text in texts]
 
     async def stream_chat_async(self, message, history=None, system_prompt=None, evidence=None):
         self.requests.append((message, history, system_prompt, evidence))

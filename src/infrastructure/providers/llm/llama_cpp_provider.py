@@ -64,6 +64,41 @@ class LlamaCppProvider:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
 
+    async def count_text_tokens_async(self, texts: list[str]) -> list[int] | None:
+        """Count content tokens with the loaded llama.cpp tokenizer, without inference.
+
+        Unsupported, unavailable or malformed tokenizer responses are reported as
+        None so the caller can apply its conservative history fallback.
+        """
+        if not texts:
+            return []
+        if not self._base_url:
+            return None
+        timeout = min(self._timeout, 5.0)
+        counts: list[int] = []
+        try:
+            # One deadline for the whole bounded history, not five seconds per message.
+            async with asyncio.timeout(timeout):
+                async with httpx.AsyncClient(
+                    timeout=timeout, trust_env=False, headers=self._headers()
+                ) as client:
+                    for content in texts:
+                        response = await client.post(f"{self._base_url}/tokenize", json={
+                            "content": content, "add_special": False,
+                            "parse_special": False, "with_pieces": False,
+                        })
+                        if response.status_code != 200 or len(response.content) > 1024 * 1024:
+                            return None
+                        payload = response.json()
+                        tokens = payload.get("tokens") if isinstance(payload, dict) else None
+                        if (not isinstance(tokens, list) or (content and not tokens)
+                                or any(type(token) is not int or token < 0 for token in tokens)):
+                            return None
+                        counts.append(len(tokens))
+        except (httpx.RequestError, TimeoutError, ValueError):
+            return None
+        return counts
+
     async def check_ready_async(self) -> bool:
         return await self.readiness_status_async() == "ready"
 

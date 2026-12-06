@@ -44,7 +44,11 @@ def mock_llm(monkeypatch, response="پاسخ"):
     sent = []
 
     def handler(request):
-        sent.append(json.loads(request.content))
+        body = json.loads(request.content)
+        if request.url.path == "/tokenize":
+            # Synthetic tokenizer; generation requests remain independently observable.
+            return httpx.Response(200, json={"tokens": [1] * max(1, len(body["content"].split()))})
+        sent.append(body)
         return httpx.Response(200, text=(
             "data: " + json.dumps({"choices": [{"delta": {"content": response}}]}, ensure_ascii=False) +
             "\n\ndata: [DONE]\n\n"
@@ -251,3 +255,20 @@ async def test_actual_asgi_disconnect_stops_llm_and_persists_cancelled(app, monk
     assert assistant["status"] == "cancelled"
     assert assistant["content"] == "سلام"
     assert messages[0]["content"] == "سلام"
+
+
+def test_long_persian_user_turn_reaches_model_with_token_budget(app, monkeypatch):
+    sent = mock_llm(monkeypatch)
+    question = ("اطلاعات آزمایشی کاربر: نام آرمان، سن ۳۰ سال و شغل برنامه‌نویس پایتون. " * 3).strip()
+    assert len(question.encode("utf-8")) > 256
+    with TestClient(app) as client:
+        first = client.post("/api/v1/chat/stream", json={"message": question}, headers=HEADERS)
+        assert parse_events(first)[-1][1]["status"] == "completed"
+        cid = parse_events(first)[0][1]["conversation_id"]
+        second = client.post("/api/v1/chat/stream",
+            json={"message": "نام و سن و شغل من چیست؟", "conversation_id": cid}, headers=HEADERS)
+        assert parse_events(second)[-1][1]["status"] == "completed"
+    assert sent[-1]["messages"][1:3] == [
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": "پاسخ"},
+    ]

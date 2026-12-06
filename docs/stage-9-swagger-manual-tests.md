@@ -137,14 +137,14 @@ old=401، new=200، anonymous=401 تأیید شد؛ فقط app بازآفرین�
         'CHATBOT_APP_PORT=18010'
         'POSTGRES_HOST_PORT=15442'
         'QDRANT_HOST_PORT=16343'
-        'CHATBOT_STORAGE_HOST_PATH=D:/chatbot-stage5-fa-storage'
+        'CHATBOT_STORAGE_HOST_PATH=D:\chatbot-stage5-fa-storage'
         'CHATBOT_RERANK_CANDIDATES=5'
         'CHATBOT_RAG_MIN_RERANK_SCORE=0'
     )
     if (-not (Test-Path -LiteralPath $Profile)) {
         $Lines | Set-Content -LiteralPath $Profile -Encoding ASCII
     }
-    elseif ((Get-Content -LiteralPath $Profile) -join "`n" -cne ($Lines -join "`n")) {
+    elseif (((Get-Content -LiteralPath $Profile) -join "`n") -cne ($Lines -join "`n")) {
         throw 'Existing profile differs; review it locally before proceeding.'
     }
     foreach ($Line in $Lines) {
@@ -155,8 +155,11 @@ old=401، new=200، anonymous=401 تأیید شد؛ فقط app بازآفرین�
                      '--env-file', '.env', '--env-file', $Profile)
     $Id = docker compose @ComposeArgs ps -q app
     if ($LASTEXITCODE -ne 0 -or -not $Id) { throw 'App not found.' }
-    $Running = docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' $Id
+    # Capture JSON locally; do not print raw inspection data (contains secrets).
+    $Inspection = docker inspect $Id | Out-String
     if ($LASTEXITCODE -ne 0) { throw 'Inspect failed.' }
+    $Running = @($Inspection | ConvertFrom-Json)[0].Config.Labels.'com.docker.compose.config-hash'
+    if (-not $Running) { throw 'Running configuration hash unavailable.' }
     $Planned = docker compose @ComposeArgs config --hash app
     if ($LASTEXITCODE -ne 0 -or $Planned -notmatch '^app\s+([a-f0-9]{64})$') {
         throw 'Compose hash unavailable.'
@@ -234,5 +237,10 @@ integration دارای write نباید روی Stack Benchmark فعال شود.
   محدود به زمان‌ها، مرحله، نوع خطا و شناسه پیگیری اضافه کنید؛
   Prompt، متن سند، مدل خروجی خام و Secretها را Log نکنید.
 
-وضعیت R02 در زمان ثبت این دستورالعمل: بررسی کد و CI انجام شده؛
-تطابق Profile جدید و اجرای مجدد Baseline محلی هنوز باید تأیید شوند.
+وضعیت R02 (2026-12-06): بررسی کد و CI روی `ae9d1a1` موفق؛
+Windows Python 3.12.10: compileall موفق، `310 passed, 3 skipped,
+1 warning in 59.89s`. Warning مربوط به StarletteDeprecationWarning
+در TestClient است؛ فعلاً Dependencyها تغییر نمی‌کنند. Profile محلی
+ایجاد شد، اما بررسی اولیه hash با خطای Go Template در PowerShell
+متوقف شد. به‌جای template از JSON در حافظه استفاده می‌شود؛ تطابق
+Profile هنوز نیاز به تأیید محلی دارد.

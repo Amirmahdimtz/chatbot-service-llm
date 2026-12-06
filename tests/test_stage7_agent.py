@@ -388,3 +388,73 @@ async def test_search_budget_is_independent_from_sql_tool_budget():
 def test_invalid_agent_qa_timeouts_fail_fast(conf):
     with pytest.raises(ValueError):
         stack([], conf)
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", [
+    {"action": "finish", "tool": "search_knowledge", "arguments": {}},
+    {"action": "tool", "tool": None, "arguments": {"query": "SYNTHETIC_REJECTED_MARKER"}},
+    {"action": "invalid", "tool": None, "arguments": {}},
+])
+async def test_invalid_followup_after_valid_search_reuses_only_authorized_evidence(invalid, caplog):
+    agent, _, model, rag, knowledge = stack([
+        tool("search_knowledge", {"query": "Synthetic policy"}), invalid,
+    ])
+    events = await collect_async(agent.run_async("What is the duration?", [], PUBLIC, "agent_qa"))
+    assert [event.name for event in events] == ["tool_start", "tool_result", "sources", "delta"]
+    assert events[2].payload["documents"] == [rag.source]
+    assert rag.scopes == [(PUBLIC, "Synthetic policy")]
+    assert knowledge.scopes == []
+    assert len(model.plans) == 2 and len(model.final) == 1
+    assert model.final[0][3] == "<<<UNTRUSTED_EVIDENCE>>>Synthetic policy: duration 5 days<<<END_EVIDENCE>>>"
+    assert "Explicitly state if evidence is insufficient" in model.final[0][2]
+    assert "SYNTHETIC_REJECTED_MARKER" not in model.final[0][3]
+    assert "Agent planner rejected after validated search" in caplog.text
+    assert "SYNTHETIC_REJECTED_MARKER" not in caplog.text
+    assert agent._slots._value == 1
+
+
+@pytest.mark.asyncio
+async def test_invalid_followup_without_nonempty_search_still_fails_closed():
+    agent, _, model, rag, _ = stack([
+        tool("search_knowledge", {"query": "unknown policy"}), {"action": "invalid"},
+    ])
+
+    async def empty_search(identity, query):
+        return RagContext("", ())
+
+    rag.prepare_async = empty_search
+    with pytest.raises(AgentError, match="AGENT_INVALID_DECISION"):
+        await collect_async(agent.run_async("unknown policy", [], PUBLIC, "agent_qa"))
+    assert model.final == []
+    assert agent._slots._value == 1
+
+
+@pytest.mark.asyncio
+async def test_unknown_tool_after_valid_search_is_not_executed_or_recovered():
+    agent, _, model, _, knowledge = stack([
+        tool("search_knowledge", {"query": "Synthetic policy"}), tool("shell", {}),
+    ])
+    with pytest.raises(AgentError, match="AGENT_INVALID_TOOL"):
+        await collect_async(agent.run_async("policy", [], PUBLIC, "agent_qa"))
+    assert knowledge.scopes == [] and model.final == []
+    assert agent._slots._value == 1
+
+
+@pytest.mark.asyncio
+async def test_invalid_followup_after_valid_search_does_not_hide_final_generation_failure():
+    from src.infrastructure.providers.llm.llama_cpp_provider import LlmStreamError
+
+    agent, _, model, _, _ = stack([
+        tool("search_knowledge", {"query": "Synthetic policy"}), {"action": "invalid"},
+    ])
+
+    async def fail_final(*args, **kwargs):
+        yield "partial"
+        raise LlmStreamError("LLM_TIMEOUT")
+
+    model.stream_chat_async = fail_final
+    with pytest.raises(LlmStreamError, match="LLM_TIMEOUT"):
+        await collect_async(agent.run_async("policy", [], PUBLIC, "agent_qa"))
+    assert agent._slots._value == 1

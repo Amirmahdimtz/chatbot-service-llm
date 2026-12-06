@@ -189,3 +189,32 @@ self-contained query and final factual prose is requested to be short.
 Neither prompt instruction guarantees model compliance. Search timing
 and successful nonempty answer/citations must be verified on Windows;
 provider-level retrieval profiling is needed if the search remains slow.
+
+
+
+## R04 — successful explicit list and post-search planner recovery (2026-12-06)
+
+Windows on `bf7b48b`: 50 focused and 348 total tests passed (3 skipped),
+CI passed, app-only rebuild and the five timeout settings were verified.
+The explicit two-document request completed at 0.64 s with exactly two
+authorized titles and the has-more indicator (previously failed at 184.38 s
+with five items). The knowledge query selected search_knowledge, completed
+the tool in approximately 31.77 s and emitted the expected hr-leave
+citation. The second JSON planner decision was invalid at 153.91 s total;
+no final generation ran. The precise invalid fields were not supplied.
+
+After exactly one validated search with both nonempty evidence and
+citations, a subsequent ToolDecision validation failure now discards the
+invalid decision and proceeds to final generation from the existing
+authorized excerpts. No invalid tool or argument is executed or repaired.
+The recovery is logged without model output or document contents. First
+invalid decisions, empty search followed by invalid decisions, unknown
+tools, argument validation failures, denied access, timeouts and provider
+errors are not silently converted to success. The final answer must still
+complete normally. For a single nonempty search the final prompt receives
+only the existing excerpts instead of repeating source metadata already
+sent via SSE; unsupported parts must be acknowledged. Normal valid
+multi-tool planning remains unchanged. Timeout and model settings are
+unchanged. Real final-answer accuracy, latency and persistence still
+require Windows verification; the failure is not proof of a defective
+JSON schema or a particular invalid field.

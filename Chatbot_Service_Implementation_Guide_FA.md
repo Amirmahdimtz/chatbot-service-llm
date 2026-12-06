@@ -2,7 +2,7 @@
 
 > **نام فایل:** `Chatbot_Service_Implementation_Guide_FA.md`  
 > **پروژه:** `chatbot-service-llm`  
-> **نسخه سند:** `1.6.21`  
+> **نسخه سند:** `1.6.22`  
 > **تاریخ تدوین:** `2026-11-10`  
 > **وضعیت:** قرارداد محصول و تصمیم‌های معماری مورد توافق؛ برخی تنظیمات مدل و استقرار محلی تا زمان Benchmark قابل اصلاح هستند.  
 > **سند همراه و الزامی:** `Service_Architecture_Guide_FA.md`
@@ -173,6 +173,8 @@ Streaming answer + sources + structured results
 **اصلاحات R04 (2026-12-06):** پس از تأیید R03 روی Windows، بررسی Agent در Corpus غیرخالی آغاز شد. Fingerprint داخلی از Observation مدل جدا شد؛ Planner برای limit درخواستی و شکل صحیح finish دستور صریح دارد. پاسخ JSON با finish_reason=length پذیرفته نمی‌شود. Diagnostics شکست شامل مرحله، Step، تعداد فراخوانی، Call ID و زمان‌های اجراست، بدون ثبت محتوا/Secret. Timeoutها، Allowlist و Scope تغییر نکرده‌اند. علت Runtime خطاهای Agent و پذیرش واقعی پاسخ غیرخالی همچنان نیازمند اندازه‌گیری است.
 
 **اصلاح تکمیلی R04 (2026-12-06):** Windows روی `0ea53d1`، ۳۳۰ تست و CI موفق؛ Agent Search در 45.009s Tool Timeout و Agent List پس از SQL تنها 0.039s در 120.008s Final LLM Timeout شکست خورد و ۵ نتیجه به‌جای ۲ برگشت. درخواست صریح و محدود فهرست تعداد اسناد مالک (۱ تا ۱۰) با Tool مجاز موجود و قالب‌بندی قطعی پاسخ اجرا می‌شود؛ درخواست ترکیبی/مبهم همچنان Planner چندمرحله‌ای دارد. فقط برای Development CPU، Search Tool Timeout=90s و QA Workflow Timeout=360s آزمایش می‌شوند؛ Production 45/240، LLM=120 و Workflow سناریوی ساختاریافته=240 بدون تغییر. پذیرش واقعی و علت تفکیکی کندی Retrieval باز است.
+
+**اصلاح تکمیلی R04 (2026-12-06، نسخه 1.6.22):** روی `bf7b48b` تست‌های ۵۰/۳۴۸ و CI موفق، فهرست صریح دو سند در 0.64s با SSE completed تأیید شد. Search در حدود 31.77s و Citation صحیح موفق بود؛ Planner دوم در 153.91s با AGENT_INVALID_DECISION شکست خورد. پس از دقیقاً یک Search معتبر با شواهد و Citation غیرخالی، تصمیم نامعتبر بعدی بدون اجرا کنار گذاشته می‌شود و Final صرفاً با Excerpt مجاز قبلی تولید می‌شود؛ بخش‌های بدون شاهد باید مشخص شوند. خطای نخست، Tool غیرمجاز، آرگومان نامعتبر، Scope، Timeout و شکست Final همچنان fail closed/failed هستند. Metadata تکراری در Prompt نهایی تک‌جست‌وجو حذف می‌شود. مدل و Timeout ثابت‌اند؛ تأیید Runtime نهایی باز است.
 
 **قواعد اجرای Agent:**
 
@@ -852,6 +854,7 @@ storage:
 | 2026-12-06 | R03 Windows acceptance and repeated token rotation | روی `0caab0e`، CI و ۳۲۹ تست موفق/۳ skipped؛ Tokenizer واقعی ۵ در برابر ۱۷ Byte، بازیابی صحیح هر سه فیلد حافظه و Persistence شش پیام مرتب پس از چرخش Token (401/200/401) تأیید شد. تکرار متن و اطلاعات نامرتبط به R05 تعلق دارند | completed (sampled short-term memory); model quality and long-term summary open |
 | 2026-12-06 | R04 agent diagnostics and bounded repair | حذف Fingerprint از Context، دستور limit و finish، رد JSON قطع‌شده و زمان‌سنجی مرحله‌ای بدون Secret؛ بدون تغییر Timeout یا Scope | implementation; local diagnosis and acceptance pending |
 | 2026-12-06 | R04 measured runtime and explicit owned-list path | Search در سقف 45s و Final List در سقف 120s شکست خورد؛ SQL تنها 39ms و تعداد نادرست ۵. مسیر صریح محدود با Tool مجاز و پاسخ قطعی؛ Search 90s و QA workflow 360s صرفاً Development، بدون افزایش LLM timeout یا تغییر امنیت | implementation; local runtime and performance acceptance pending |
+| 2026-12-06 | R04 post-search planner recovery | فهرست ۲ سند در 0.64s موفق؛ Search و Citation صحیح، Planner دوم نامعتبر. فقط پس از Search معتبر غیرخالی، تصمیم نامعتبر بعدی حذف و Final با شواهد مجاز تولید می‌شود؛ هیچ ابزار نامعتبر اجرا نمی‌شود و Final failure همچنان failed | implementation; local final-answer retest pending |
 | 2026-12-06 | R03 conversation history repair before Stage 10 | پس از Baseline محلی ۳۱۰ تست موفق و تطابق Profile، محاسبه Byte به‌جای Token و احتمال قطع Turn شناسایی شد. Tokenizer مدل محلی با fallback محافظه‌کارانه و انتخاب جفت‌های کامل، بدون تغییر بودجه ۲۵۶، مدل، API یا Migration پیاده‌سازی شد؛ محتوای History و Secretها Log نمی‌شوند. | implementation; Windows and real LLM validation pending |
 | 2026-11-29 | Swagger API manual verification after Stage 9 | برای تست دستی با Swagger، OpenAPI مسیرهای محافظت‌شده از HTTP Bearer scheme اختیاری (`auto_error=False`) استفاده می‌کند تا Swagger بتواند Header را ارسال کند؛ کنترل حقیقی هویت و Permission همچنان به `ChatIdentityService` و Controllerها تعلق دارد و بدون توکن، `401` برقرار است. `/health` بدون احراز هویت باقی می‌ماند؛ راهنمای آزمایش Public و جداسازی داده مصنوعی Benchmark اضافه شد. Stage 10 آغاز نشده است | development-only manual testing; no permission bypass |
 | 2026-11-29 | Stage 9 Windows and CI software acceptance verified | کاربر روی Commit `e5ac86d83b5a5133d0dcd42e5705e2eb74db0790` اجرای `compileall` موفق، ۵۰ تست هدفمند موفق، مجموعه کامل با ۳۰۸ موفق/۳ skipped، تاریخچه Alembic تا `20261115_04` و سلامت سه سرویس Docker ایزوله را گزارش کرد؛ CI همان Commit برای هر دو Python، Windows و Infrastructure موفق است. معیارهای نرم‌افزاری مرحله ۹ محقق شده‌اند. هشدار سازگاری Starlette/httpx و موارد skipped مستند شده‌اند و مدل 1.7B و SLA سرور Production همچنان تأیید نشده‌اند؛ شروع مرحله ۱۰ منوط به درخواست بعدی کاربر است | `completed` (Stage 9 software); Production model/deployment not accepted |
@@ -949,6 +952,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.22` | `2026-12-06` | ثبت موفقیت فهرست اسناد R04 و اصلاح بازیابی پس از Planner نامعتبر بعد از Search معتبر؛ Runtime نهایی باز. |
 | `1.6.21` | `2026-12-06` | ثبت اندازه‌گیری R04 و اصلاح مسیر قطعی فهرست محدود اسناد؛ بودجه آزمایشی CPU برای Search و QA، بدون تغییر Production. |
 | `1.6.20` | `2026-12-06` | ثبت پذیرش نمونه حافظه R03، چرخش مجدد Token و اصلاح محدود Diagnostics/Context Agent در R04؛ Runtime باز و مرحله ۱۰ شروع نشده است. |
 | `1.6.19` | `2026-12-06` | ثبت R03: اصلاح انتخاب Turn کامل و شمارش Tokenهای تاریخچه با Tokenizer محلی، حفظ قرارداد و داده؛ اعتبارسنجی محلی باز. |

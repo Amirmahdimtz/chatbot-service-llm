@@ -148,6 +148,9 @@ class AgentToolRegistry:
                 output = {"evidence": context.evidence, "sources": list(context.sources)}
             elif name == "list_owned_documents":
                 documents, more = await self._knowledge.list_async(identity, validated.limit, 0)
+                # Record only the validated numeric limit and returned count.
+                logger.info("Agent document list: requested_limit=%d returned_count=%d has_more=%s",
+                            validated.limit, len(documents), more)
                 output = {"items": [{"document_id": doc.id, "title": doc.title,
                                      "status": doc.status, "version": doc.version}
                                     for doc in documents], "has_more": more}

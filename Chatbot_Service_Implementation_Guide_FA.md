@@ -2,7 +2,7 @@
 
 > **نام فایل:** `Chatbot_Service_Implementation_Guide_FA.md`  
 > **پروژه:** `chatbot-service-llm`  
-> **نسخه سند:** `1.6.19`  
+> **نسخه سند:** `1.6.20`  
 > **تاریخ تدوین:** `2026-11-10`  
 > **وضعیت:** قرارداد محصول و تصمیم‌های معماری مورد توافق؛ برخی تنظیمات مدل و استقرار محلی تا زمان Benchmark قابل اصلاح هستند.  
 > **سند همراه و الزامی:** `Service_Architecture_Guide_FA.md`
@@ -169,6 +169,8 @@ Streaming answer + sources + structured results
 **اصلاح مرحله ۷ (2026-11-15، نسخه 1.4.5):** Windows هر دو Tool مجاز را در محیط Qdrant بدون Collection با `item_count=0` اجرا کرد اما مدل در تصمیم سوم `model:value_error` تولید نمود؛ کد `AGENT_INVALID_DECISION` بود. پس از رسیدن به `agent.max_tool_calls` دیگر درخواست تصمیم جدید از Planner ارسال نمی‌شود و پاسخ با Observationهای معتبر قبلی کامل می‌گردد (در حالت همگی خالی، پاسخ محافظه‌کارانه Backend). همچنین بررسی History نشان داد دو پیام `completed` از PostgreSQL برگشتند و متن Assistant ذخیره شده است؛ Persistence این سناریو تأیید شد. نتیجه Runtime اصلاح جدید هنوز باید در Windows تست شود.
 
 **پذیرش مرحله ۷ (2026-11-15، نسخه 1.4.6):** Windows با Commit `329342514a66c36095acc4790d9c1d0f69fa2865` هر دو Tool `search_knowledge` و `list_owned_documents` را واقعاً اجرا کرد؛ هر دو نتیجۀ معتبر `item_count=0` داشتند و Agent بدون درخواست تصمیم سوم، پاسخ فارسی مبتنی بر نبود شواهد را در SSE با `message_end.completed` و `response_type=agent_generated` در 48.32 ثانیه خاتمه داد. `pytest` محلی مرحله ۷ برابر `31 passed` و GitHub Actions همان Commit برابر `201 passed, 2 skipped` روی هر دو Python 3.11/3.12، همراه Windows/Infrastructure موفق بود. بررسی قبلی History بازگشت دو پیام `completed` و ذخیره متن Assistant را تأیید کرد. محدوده اجرایی مرحله ۷ `completed` است؛ با وجود این، چون Qdrant محیط ایزوله Collection و اسناد Index‌شده نداشت، E2E پاسخ با Citation غیرخالی در Runtime واقعی هنوز تأیید نشده و همراه Benchmark/Seed مصنوعی در مرحله ۹ انجام می‌شود. این پذیرش به معنی تأیید SSO سازمانی یا Production Isolation نیست.
+
+**اصلاحات R04 (2026-12-06):** پس از تأیید R03 روی Windows، بررسی Agent در Corpus غیرخالی آغاز شد. Fingerprint داخلی از Observation مدل جدا شد؛ Planner برای limit درخواستی و شکل صحیح finish دستور صریح دارد. پاسخ JSON با finish_reason=length پذیرفته نمی‌شود. Diagnostics شکست شامل مرحله، Step، تعداد فراخوانی، Call ID و زمان‌های اجراست، بدون ثبت محتوا/Secret. Timeoutها، Allowlist و Scope تغییر نکرده‌اند. علت Runtime خطاهای Agent و پذیرش واقعی پاسخ غیرخالی همچنان نیازمند اندازه‌گیری است.
 
 **قواعد اجرای Agent:**
 
@@ -845,6 +847,8 @@ storage:
 | 2026-11-15 | Stage 9 isolated synthetic evaluation | Dataset نسخه‌دار تمام هفت سناریو با Oracle؛ Seed فقط در DB نام‌گذاری‌شده آزمایشی و با Marker صریح، بدون حذف یا overwrite داده متعلق به دیگران | Stage 9 implementation; Local confirmation pending |
 | 2026-11-15 | Stage 9 real local model benchmark | Stream واقعی llama.cpp روی loopback، Warm-up، TTFT/Latency p50/p95؛ token/s فقط با usage واقعی؛ Mock و نتایج CPU/RAM جدا می‌مانند | local 1.7B benchmark passed; quality/resource acceptance pending |
 | 2026-11-15 | Stage 9 Persian answer quality review | مدل سبک Qwen3-1.7B در هشت درخواست بدون خطای HTTP و با ۶ پایان طبیعی/۲ پایان به‌علت سقف توکن اجرا شد؛ در داوری چهار Prompt، کیفیت فارسی و تبعیت دقیق از دستور کافی نبود. Baseline عملیاتی بودن به معنی پذیرش کیفیت یا امنیت نیست؛ هرگونه تعویض مدل پس از A/B کنترل‌شده و سنجش منابع انجام شود؛ فعلاً Production unchanged | observed acceptance gap; no model switch approved |
+| 2026-12-06 | R03 Windows acceptance and repeated token rotation | روی `0caab0e`، CI و ۳۲۹ تست موفق/۳ skipped؛ Tokenizer واقعی ۵ در برابر ۱۷ Byte، بازیابی صحیح هر سه فیلد حافظه و Persistence شش پیام مرتب پس از چرخش Token (401/200/401) تأیید شد. تکرار متن و اطلاعات نامرتبط به R05 تعلق دارند | completed (sampled short-term memory); model quality and long-term summary open |
+| 2026-12-06 | R04 agent diagnostics and bounded repair | حذف Fingerprint از Context، دستور limit و finish، رد JSON قطع‌شده و زمان‌سنجی مرحله‌ای بدون Secret؛ بدون تغییر Timeout یا Scope | implementation; local diagnosis and acceptance pending |
 | 2026-12-06 | R03 conversation history repair before Stage 10 | پس از Baseline محلی ۳۱۰ تست موفق و تطابق Profile، محاسبه Byte به‌جای Token و احتمال قطع Turn شناسایی شد. Tokenizer مدل محلی با fallback محافظه‌کارانه و انتخاب جفت‌های کامل، بدون تغییر بودجه ۲۵۶، مدل، API یا Migration پیاده‌سازی شد؛ محتوای History و Secretها Log نمی‌شوند. | implementation; Windows and real LLM validation pending |
 | 2026-11-29 | Swagger API manual verification after Stage 9 | برای تست دستی با Swagger، OpenAPI مسیرهای محافظت‌شده از HTTP Bearer scheme اختیاری (`auto_error=False`) استفاده می‌کند تا Swagger بتواند Header را ارسال کند؛ کنترل حقیقی هویت و Permission همچنان به `ChatIdentityService` و Controllerها تعلق دارد و بدون توکن، `401` برقرار است. `/health` بدون احراز هویت باقی می‌ماند؛ راهنمای آزمایش Public و جداسازی داده مصنوعی Benchmark اضافه شد. Stage 10 آغاز نشده است | development-only manual testing; no permission bypass |
 | 2026-11-29 | Stage 9 Windows and CI software acceptance verified | کاربر روی Commit `e5ac86d83b5a5133d0dcd42e5705e2eb74db0790` اجرای `compileall` موفق، ۵۰ تست هدفمند موفق، مجموعه کامل با ۳۰۸ موفق/۳ skipped، تاریخچه Alembic تا `20261115_04` و سلامت سه سرویس Docker ایزوله را گزارش کرد؛ CI همان Commit برای هر دو Python، Windows و Infrastructure موفق است. معیارهای نرم‌افزاری مرحله ۹ محقق شده‌اند. هشدار سازگاری Starlette/httpx و موارد skipped مستند شده‌اند و مدل 1.7B و SLA سرور Production همچنان تأیید نشده‌اند؛ شروع مرحله ۱۰ منوط به درخواست بعدی کاربر است | `completed` (Stage 9 software); Production model/deployment not accepted |
@@ -942,6 +946,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.20` | `2026-12-06` | ثبت پذیرش نمونه حافظه R03، چرخش مجدد Token و اصلاح محدود Diagnostics/Context Agent در R04؛ Runtime باز و مرحله ۱۰ شروع نشده است. |
 | `1.6.19` | `2026-12-06` | ثبت R03: اصلاح انتخاب Turn کامل و شمارش Tokenهای تاریخچه با Tokenizer محلی، حفظ قرارداد و داده؛ اعتبارسنجی محلی باز. |
 | `1.6.18` | `2026-11-29` | افزودن پشتیبانی Swagger Bearer Authorize برای تست دستی API همراه آزمون عدم تغییر مرز امنیتی و راهنمای اجرای Development با داده مصنوعی؛ بدون شروع مرحله ۱۰. |
 | `1.6.17` | `2026-11-29` | ثبت قبولی عملی مرحله ۹ نرم‌افزار براساس ۵۰ تست هدفمند، ۳۰۸ تست موفق/۳ skipped در Windows و CI کامل، با تفکیک ریسک کیفیت LLM و SLA استقرار. |

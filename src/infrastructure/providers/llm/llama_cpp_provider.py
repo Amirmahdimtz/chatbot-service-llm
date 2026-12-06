@@ -271,7 +271,10 @@ class LlamaCppProvider:
                             raise LlmStreamError("LLM_BAD_RESPONSE")
                         try:
                             packet = response.json()
-                            content = packet["choices"][0]["message"]["content"]
+                            model_choice = packet["choices"][0]
+                            if model_choice.get("finish_reason") == "length":
+                                raise LlmStreamError("OUTPUT_LIMIT")
+                            content = model_choice["message"]["content"]
                             if not isinstance(content, str) or len(content) > 8192:
                                 raise ValueError("Invalid JSON content")
                             choice = json.loads(content)

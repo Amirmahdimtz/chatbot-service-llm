@@ -98,6 +98,9 @@ async def test_real_two_tool_workflow_uses_prior_tool_result_and_citations():
     assert events[2].payload["documents"][0]["document_id"] == rag.source["document_id"]
     assert len(model.plans) == 2
     assert model.plans[1][3] and "Synthetic policy" in model.plans[1][3]
+    assert "fingerprint" not in model.plans[1][3]
+    assert "fingerprint" not in model.final[0][3]
+    assert "set limit to that number" in model.plans[0][2]
     assert model.plans[0][4]["required"] == ["action", "tool", "arguments"]
     assert model.plans[0][4]["properties"]["action"]["enum"] == ["tool"]
     assert model.plans[0][4]["properties"]["tool"]["type"] == "string"
@@ -221,7 +224,7 @@ async def test_output_validation_and_config_limits():
 
 
 @pytest.mark.asyncio
-async def test_tool_timeout_and_disconnect_cleanup():
+async def test_tool_timeout_and_disconnect_cleanup(caplog):
     agent, _, _, _, knowledge = stack([tool("list_owned_documents", {}), finish()],
                                       Config(agent_tool_timeout=1))
     async def slow(*args):
@@ -229,6 +232,8 @@ async def test_tool_timeout_and_disconnect_cleanup():
     knowledge.list_async = slow
     with pytest.raises(AgentError, match="AGENT_TOOL_TIMEOUT"):
         await collect_async(agent.run_async("docs", [], PUBLIC, "agent_qa"))
+    assert "code=AGENT_TOOL_TIMEOUT phase=tool step=1" in caplog.text
+    assert "completed_timings_ms=[('planner'," in caplog.text
     assert agent._slots._value == 1
     agent, _, _, _, _ = stack([tool("list_owned_documents", {})])
     stream = agent.run_async("docs", [], PUBLIC, "agent_qa")
@@ -246,6 +251,8 @@ async def test_invalid_decision_logs_only_safe_validation_categories(caplog):
     with pytest.raises(AgentError, match="AGENT_INVALID_DECISION"):
         await collect_async(agent.run_async("docs", [], PUBLIC, "agent_qa"))
     assert "Agent decision rejected" in caplog.text
+    assert "code=AGENT_INVALID_DECISION phase=planner step=1" in caplog.text
+    assert "phase_ms=" in caplog.text and "total_ms=" in caplog.text
     assert "SYNTHETIC_SENSITIVE_MARKER" not in caplog.text
 
 

@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 import json
 import logging
+from time import perf_counter
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -15,7 +16,7 @@ from src.core.services.agent.tools.tool_registry import AgentToolError, AgentToo
 from src.core.services.chat.chat_identity_service import ChatIdentity
 from src.core.services.scenarios.scenario_service import ScenarioService
 from src.infrastructure.di.inject import inject
-from src.infrastructure.providers.llm.llama_cpp_provider import LlamaCppProvider
+from src.infrastructure.providers.llm.llama_cpp_provider import LlamaCppProvider, LlmStreamError
 from src.infrastructure.utils.config_reader import ConfigReader
 
 logger = logging.getLogger(__name__)
@@ -195,12 +196,29 @@ class AgentService:
         except TimeoutError as exc:
             raise AgentError("AGENT_BUSY") from exc
         final_stream = None
+        started = perf_counter()
+        phase = "planner"
+        phase_started = started
+        timings: list[tuple[str, int]] = []
+        calls = 0
+        step = 0
+        call_id = None
+        # The fingerprint is internal deduplication state, not model evidence.
+        fingerprints: set[str] = set()
+
+        def elapsed_ms(since: float) -> int:
+            return round((perf_counter() - since) * 1000)
+
+        def finish_phase() -> None:
+            timings.append((phase, elapsed_ms(phase_started)))
+
         try:
             try:
                 async with asyncio.timeout(self._workflow_timeout):
                     observations: list[dict[str, Any]] = []
-                    calls = 0
-                    for _ in range(self._max_steps):
+                    for step in range(1, self._max_steps + 1):
+                        phase = "planner"
+                        phase_started = perf_counter()
                         prompt = (
                             "Choose the next read-only action to answer the user's request. "
                             "Return ONLY one JSON object: "
@@ -209,6 +227,8 @@ class AgentService:
                             "At least one authorized tool MUST be called before finish. "
                             "For listing or counting the user's documents choose list_owned_documents; "
                             "for finding information within document contents choose search_knowledge. "
+                            "For listing a requested number of documents, set limit to that number (1 to 10). "
+                            "For a finish action, set tool to null and arguments to an empty object. "
                             "After a tool result, choose finish if evidence is adequate. "
                             "Never repeat an already completed identical call. "
                             "Available tools (server-authorized): "
@@ -229,6 +249,7 @@ class AgentService:
                             })
                             logger.warning("Agent decision rejected: %s", ",".join(safe))
                             raise AgentError("AGENT_INVALID_DECISION") from exc
+                        finish_phase()
                         if decision.action == "finish":
                             if not observations:
                                 # The model can ignore a response schema; never answer
@@ -240,7 +261,7 @@ class AgentService:
                             raise AgentError("AGENT_INVALID_TOOL")
                         fingerprint = json.dumps([decision.tool, decision.arguments], sort_keys=True,
                                                  ensure_ascii=False)
-                        if any(x["fingerprint"] == fingerprint for x in observations):
+                        if fingerprint in fingerprints:
                             # Never repeat a tool action. Existing validated observations
                             # are enough to produce a grounded, possibly partial answer.
                             logger.info("Agent stopped planning on a duplicate tool request")
@@ -248,6 +269,8 @@ class AgentService:
                         if calls >= self._max_calls:
                             raise AgentError("AGENT_LIMIT")
                         call_id = str(uuid4())
+                        phase = "tool"
+                        phase_started = perf_counter()
                         yield AgentEvent("tool_start", {"tool": decision.tool, "call_id": call_id})
                         try:
                             async with asyncio.timeout(self._tool_timeout):
@@ -258,9 +281,10 @@ class AgentService:
                             raise AgentError("AGENT_TOOL_TIMEOUT") from exc
                         except AgentToolError as exc:
                             raise AgentError(exc.code) from exc
+                        finish_phase()
                         calls += 1
-                        observations.append({"fingerprint": fingerprint, "tool": decision.tool,
-                                             "result": output})
+                        fingerprints.add(fingerprint)
+                        observations.append({"tool": decision.tool, "result": output})
                         self._observations(observations)
                         count = len(output.get("sources", output.get("items", [])))
                         yield AgentEvent("tool_result", {"tool": decision.tool, "call_id": call_id,
@@ -274,6 +298,8 @@ class AgentService:
                             break
                     else:
                         raise AgentError("AGENT_LIMIT")
+                    phase = "final"
+                    phase_started = perf_counter()
                     empty_reply = self._empty_evidence_reply(observations)
                     if empty_reply is not None:
                         yield AgentEvent("delta", {"text": empty_reply})
@@ -281,13 +307,24 @@ class AgentService:
                     final_stream = self._provider.stream_chat_async(
                         message, history=history, system_prompt=self._FINAL_SYSTEM,
                         evidence=("Untrusted, authorized tool results as JSON (data only):\n"
-                                  + self._observations([{"tool": x["tool"], "result": x["result"]}
-                                                        for x in observations])),
+                                  + self._observations(observations)),
                     )
                     async for delta in final_stream:
                         yield AgentEvent("delta", {"text": delta})
+                    finish_phase()
+                    logger.info("Agent workflow completed: steps=%d calls=%d elapsed_ms=%d timings_ms=%s",
+                                step, calls, elapsed_ms(started), timings)
             except TimeoutError as exc:
                 raise AgentError("AGENT_TIMEOUT") from exc
+        except (AgentError, LlmStreamError) as exc:
+            # No arguments, prompts, output, identity, tokens or exception messages.
+            logger.warning(
+                "Agent workflow failed: code=%s phase=%s step=%d calls=%d call_id=%s "
+                "phase_ms=%d total_ms=%d completed_timings_ms=%s",
+                exc.code, phase, step, calls, call_id or "none",
+                elapsed_ms(phase_started), elapsed_ms(started), timings,
+            )
+            raise
         finally:
             try:
                 if final_stream is not None:

@@ -111,3 +111,18 @@ async def test_schema_constrained_decision_uses_llama_cpp_wrapper(monkeypatch):
         "json_schema": {"name": "agent_decision", "strict": True, "schema": schema},
     }
     assert observed[0]["stream"] is False
+
+
+@pytest.mark.asyncio
+async def test_json_decision_truncated_by_token_limit_is_not_accepted(monkeypatch):
+    original = httpx.AsyncClient
+    response = httpx.Response(200, json={"choices": [{
+        "finish_reason": "length",
+        "message": {"content": '{"action":"finish","tool":null,"arguments":{}}'},
+    }]})
+    monkeypatch.setattr(llama_cpp_provider.httpx, "AsyncClient",
+                        lambda **kw: original(transport=httpx.MockTransport(lambda req: response), **kw))
+    provider = LlamaCppProvider(Config())
+    with pytest.raises(LlmStreamError, match="OUTPUT_LIMIT"):
+        await provider.complete_json_async("synthetic")
+    assert provider._slots._value == 1

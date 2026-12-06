@@ -218,3 +218,22 @@ multi-tool planning remains unchanged. Timeout and model settings are
 unchanged. Real final-answer accuracy, latency and persistence still
 require Windows verification; the failure is not proof of a defective
 JSON schema or a particular invalid field.
+
+
+## R04 — software/workflow acceptance and remaining R05 quality gate
+
+Windows `d994225`: 57 focused and 355 full tests passed (3 skipped),
+CI and deployment succeeded. The real search emitted the expected
+citation and logged recovery after the second invalid decision, then
+completed at 153.08 s with an incorrect one-workday answer. A subsequent
+read-only real-corpus probe confirmed one correct source, 480 evidence
+bytes and the correct two-workday fact. Direct generation using that
+evidence gave correct answers with both the Agent (9.04 s) and RAG
+(54.75 s) system prompts. This demonstrates a successful sampled
+workflow and correct evidence in the probe, not repeatable semantic
+correctness or a trace of the previous exact model input. Latest live
+conversation persistence verification is outstanding; CI covers
+persistence. R04 implementation is accepted in the tested software
+paths, and model-dependent fidelity and latency remain unresolved
+under R05. The next comparison uses the unchanged runtime prompt
+through a shared constant and the existing synthetic fidelity harness.

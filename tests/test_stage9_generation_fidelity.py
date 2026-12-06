@@ -230,3 +230,36 @@ async def test_direct_probe_quality_requires_fact_and_no_conflicting_quantity():
     assert sample["expected_factual_span_present"] is True
     assert sample["conflicting_workday_quantity_present"] is True
     assert sample["answer_quality_pass"] is False
+
+
+@pytest.mark.asyncio
+async def test_agent_search_variant_uses_exact_runtime_prompt_and_same_evidence(monkeypatch):
+    from src.core.services.agent.agent_service import AgentService
+    from src.infrastructure.scripts import check_stage9_generation_fidelity as module
+
+    calls = []
+
+    class CapturingProvider:
+        def __init__(self, _config):
+            pass
+
+        async def stream_chat_async(self, message, history=None, system_prompt=None,
+                                    evidence=None):
+            calls.append((message, history, system_prompt, evidence))
+            yield "دو روز کاری قبل از شروع"
+
+    monkeypatch.setattr(module, "LlamaCppProvider", CapturingProvider)
+    report = await run_async("hr-leave-2", 2, Config(), ("baseline", "agent_search"))
+    assert len(calls) == 4
+    assert calls[1][2] == AgentService._SINGLE_SEARCH_SYSTEM
+    assert calls[2] == calls[1]
+    assert calls[3] == calls[0]
+    assert all(call[0:2] == calls[0][0:2] and call[3] == calls[0][3] for call in calls)
+    assert report["summary"]["agent_search"]["answer_quality_passes"] == 2
+    assert report["generation_settings"]["max_tokens"] == 256
+    assert report["generation_settings"]["timeout_seconds"] == 120
+    assert report["generation_settings"]["enable_thinking"] is False
+    assert len(report["question_sha256"]) == 64
+    hashes = report["system_prompt_sha256_by_variant"]
+    assert set(hashes) == {"baseline", "agent_search"}
+    assert hashes["baseline"] != hashes["agent_search"]

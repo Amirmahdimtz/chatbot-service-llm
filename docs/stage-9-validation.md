@@ -883,3 +883,52 @@ reranker budget or model sampling setting. The next meaningful
 comparison is a controlled generation-model/runtime assessment
 using an independently validated local model and identical
 synthetic inputs, not another Production prompt tweak.
+
+
+## R05 — controlled model comparison after R04 (2026-12-06)
+
+Windows on `d994225` verified 57 focused tests, 355 total passed,
+3 skipped, CI, application deployment and real post-search recovery.
+The complete Agent search returned the expected citation and completed
+in 153.08 s, but answered one rather than two workdays. A subsequent
+read-only live evidence probe verified the ten-document synthetic corpus,
+one correct source, 480 evidence bytes, and the expected fact. Retrieval
+took 28.88 s; direct generation with the Agent prompt answered two
+workdays in 9.04 s, and with the RAG prompt answered two workdays in
+54.75 s. These single trials show the current context can retain the fact,
+not that the previous exact prompt was captured or that either prompt
+guarantees correctness. R04 software/workflow repair is accepted in the
+tested paths; repeatable semantic End-to-End acceptance, latency and
+model selection remain open under R05. Production is not accepted.
+
+Reuse `benchmark_stage9_llm` for the four fixed Persian prompts,
+three trials each, one warmup, temperature 0 and max_tokens 256.
+Reuse `check_stage9_generation_fidelity` for the three synthetic cases
+hr-leave-2, research-proposal-2 and task-assignment-2, with
+`--variants baseline agent_search --trials 3`. Both variants receive
+the same evidence and question within a case; the new variant uses the
+exact existing single-search Agent system prompt, not a new production
+prompt. The constant extraction preserves the previous runtime text
+byte for byte. The fidelity reports add question/system-prompt hashes
+and effective generation settings. Set the process-only LLM temperature
+to 0 for both model comparisons; this is a controlled comparison, not
+a reproduction of the deployed app's unset-temperature behavior.
+The fidelity scorer is a limited synthetic factual-span heuristic,
+not a semantic proof or production output validator.
+
+Run Qwen3-1.7B Q4_K_M and then, only after verifying availability and RAM,
+Qwen3-4B-Instruct-2507 Q4_K_M serially. Use the same llama.cpp executable
+and flags (CPU-only, four threads, ctx 2048, parallel 1, non-thinking),
+loopback endpoint, fixtures, token/time limits and measurement procedure.
+Stop idle embedding/reranking servers during both generation-only runs.
+Do not alter the benchmark corpus or app env, and do not run the two
+generative models concurrently. Record actual served model, declared
+quantization, file hash, runtime build, and resource samples using
+the existing `monitor-stage9-llama.ps1`. Record failures rather than
+dropping them; human review Persian fluency, instruction following,
+contradictions and repetition. Compare the same report hashes and
+configuration before drawing conclusions. Repeated memory, structured
+planner decisions and full nonempty Agent/RAG API tests with the selected
+candidate are separate required R05 follow-ups. No new default model,
+prompt, threshold, timeout or SLA is authorized by the initial smoke
+comparison.

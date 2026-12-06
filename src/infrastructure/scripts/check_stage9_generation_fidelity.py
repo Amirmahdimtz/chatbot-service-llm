@@ -18,6 +18,7 @@ from time import perf_counter
 from urllib.parse import urlsplit
 from uuid import NAMESPACE_DNS, uuid5
 
+from src.core.services.agent.agent_service import AgentService
 from src.core.services.chat.chat_identity_service import ChatIdentity
 from src.core.services.rag.rag_service import RagService
 from src.infrastructure.providers.llm.llama_cpp_provider import LlamaCppProvider, LlmStreamError
@@ -68,7 +69,7 @@ PERSIAN_SYSTEM_PROMPT = (
 )
 VARIANTS = (
     "baseline", "exact_quantity", "persian_system",
-    "compact_evidence", "short_source_label",
+    "compact_evidence", "short_source_label", "agent_search",
 )
 
 
@@ -230,15 +231,18 @@ async def run_async(
     )
     provider = LlamaCppProvider(config)
     rows = []
+    prompt_hashes = {}
     # Reverse variant order on alternating trials to reduce order bias.
     for trial in range(1, trials + 1):
         ordered = variants if trial % 2 else tuple(reversed(variants))
         for variant in ordered:
             prompt = (
                 PERSIAN_SYSTEM_PROMPT if variant == "persian_system"
+                else AgentService._SINGLE_SEARCH_SYSTEM if variant == "agent_search"
                 else system_prompt + VERBATIM_PROMPT_ADDITION if variant == "exact_quantity"
                 else system_prompt
             )
+            prompt_hashes[variant] = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
             current_evidence = (
                 compact_evidence if variant == "compact_evidence"
                 else short_evidence if variant == "short_source_label"
@@ -276,6 +280,13 @@ async def run_async(
         "case_id": case_id,
         "source": "committed_synthetic_fixture_only",
         "temperature_override": config.get("llm.temperature"),
+        "generation_settings": {
+            "max_tokens": int(config.get("llm.max_tokens", 256)),
+            "timeout_seconds": float(config.get("llm.timeout_seconds", 120)),
+            "enable_thinking": config.get("llm.enable_thinking", False),
+        },
+        "question_sha256": hashlib.sha256(case["question"].encode("utf-8")).hexdigest(),
+        "system_prompt_sha256_by_variant": prompt_hashes,
         "variants": list(variants),
         "evidence_sha256": hashlib.sha256(evidence.encode("utf-8")).hexdigest(),
         "compact_evidence_sha256": (

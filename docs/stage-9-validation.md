@@ -932,3 +932,77 @@ planner decisions and full nonempty Agent/RAG API tests with the selected
 candidate are separate required R05 follow-ups. No new default model,
 prompt, threshold, timeout or SLA is authorized by the initial smoke
 comparison.
+
+
+### R05 — paired Windows model results (2026-12-06)
+
+Both sets of four JSON reports were reviewed (synthetic inputs only,
+not committed as raw reports). Source checkout: `af38dea`; Windows
+targeted tests: 66 passed; CI: success, run 47639273266.
+Both general reports use dataset SHA256
+`00ca631db2b9cbce7eae1af4089d66d4d5828b46c54b53974aeba41f89ee9cb4`.
+All three fidelity cases have matching question, evidence and system
+prompt hashes, temperature override "0", max_tokens=256,
+enable_thinking=false, provider timeout 120 seconds. Both general
+reports declare llama.cpp 0.9.0-dev build 12242 (3b4d6ab3f),
+Q4_K_M, CPU-only, threads=4, ctx=2048, parallel=1; the launch
+configuration fields are not independently verified by the CLI.
+
+| Metric | Qwen3-1.7B | Qwen3-4B-Instruct-2507 |
+| --- | ---: | ---: |
+| General HTTP stream completed | 12/12 | 12/12 |
+| General finish_reason=length | 4/12 | 9/12 |
+| General latency <=120 s | 12/12 | 0/12 |
+| General TTFT p50 / p95 (s) | 0.30534 / 17.52130 | 1.12820 / 50.81903 |
+| General latency p50 / p95 (s) | 33.01097 / 62.81512 | 300.87249 / 368.53383 |
+| General reported tokens/s p50 / p95 | 6.03 / 6.35 | 0.84 / 1.05 |
+| HR leave RAG / Agent complete factual passes | 0/3 / 3/3 | 2/3 / 2/3 |
+| Research proposal RAG / Agent complete factual passes | 2/3 / 0/3 | 3/3 / 3/3 |
+| Task assignment RAG / Agent complete factual passes | 3/3 / 3/3 | 3/3 / 3/3 |
+| Total fidelity complete quality passes | 11/18 | 16/18 |
+| Fidelity timeouts | 0/18 | 2/18 |
+
+1.7B errors: three incorrect workday quantities, three false
+insufficient-evidence answers and one missing workday unit. 4B:
+all 16 completed fidelity responses passed the limited scorer; the
+two HR leave timeouts yielded one partial correct factual span and
+one empty response, both excluded from passes. The 4B general
+responses are more coherent in the three-sentence instruction case;
+the uncertainty prompt misinterprets a Persian word, and all nine
+remaining general samples terminate at the output cap. Neither
+model is accepted for production based on these three synthetic
+facts and four general prompts.
+
+The general CLI uses HTTPX inactivity/read timeout, not an absolute
+wall-clock budget. Its successful stream count includes length
+terminations. The provider uses asyncio.timeout and rejects length
+terminations. The shortest 4B general stream was 163.81123 s;
+no general 4B sample fits the current 120 s provider budget. Do not
+interpret CLI exit code 0 as API or semantic acceptance.
+
+Local file SHA256 (recorded by Windows, 4B also verified against
+the pinned distribution checksum):
+- 1.7B: d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5.
+- 4B: 3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597.
+
+4B process Working Set before/after 2593.49/2816.81 MiB;
+Peak Working Set since launch 2887.33 MiB both; cumulative
+CPU time 27.96875/13903.609375 s. Free physical RAM after loading
+3.47 GiB. Resource time series for 1.7B is absent; the timing of
+an earlier reranker listener change is unknown. A residual idle
+llama-server process was observed before the 4B run without a
+listener. These are not controlled resource or paging measurements.
+The 7.18x lower median throughput cannot be attributed to model
+size, paging, thermal throttling or a specific runtime flag without
+additional evidence.
+
+Next: retain the loaded 4B candidate for a short fixed-input
+32-token diagnostic with temperature 0, same runtime and no
+retrieval calls, sampling memory pressure and CPU frequency during
+the request; repeat under the same conditions with 1.7B if needed.
+Length termination is expected for a deliberately short throughput
+probe and is not a quality pass. Do not rerun the entire long suite
+or increase production timeouts before identifying the constraint.
+R05 remains partial: resource diagnosis, model selection, memory,
+planner/Tool Calling, real authorized RAG/Agent and final semantic
+acceptance remain open. No runtime configuration change.

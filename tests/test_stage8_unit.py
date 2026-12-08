@@ -284,3 +284,33 @@ def test_structured_result_rejects_malformed_domain_and_false_approval():
             "scenario": "religious_qa", "response_type": "rag_generated",
             "sources": [{"type": "approved_faq"}],
         })
+
+
+@pytest.mark.asyncio
+async def test_task_allocation_many_conflicts_are_bounded_and_disclosed():
+    repo = Repository()
+    repo.add("task_plan", "large", {"objective": "Synthetic capacity conflict", "tasks": [
+        {"task_id": f"task-{i:03}", "hours": 1, "required_skills": ["python"]}
+        for i in range(60)
+    ]})
+    service = ScenarioService(repo, Rag())
+    result = await service.analyze_async("task_allocation", {"plan_id": "large"}, STAFF, "Allocate")
+    assert result.status == "conflict" and result.items == []
+    assert len(result.limitations) == 50
+    assert result.limitations[0].startswith("task-000:")
+    assert result.limitations[-1] == "Additional limitations omitted: 11"
+
+
+@pytest.mark.asyncio
+async def test_transfer_many_conflicts_are_bounded_and_disclosed():
+    repo = Repository()
+    seed(repo)
+    for i in range(60):
+        repo.add("position", f"missing-{i:03}", {"title": "Synthetic role", "unit_id": f"missing-{i:03}",
+                                                  "open_slots": 1})
+    service = ScenarioService(repo, Rag())
+    result = await service.analyze_async("internal_transfers", {"employee_id": "alice"}, STAFF, "Transfer")
+    assert any(item["position_id"] == "senior" for item in result.items)
+    assert len(result.limitations) == 50
+    # 60 missing destinations and one already-ineligible lead role.
+    assert result.limitations[-1] == "Additional limitations omitted: 12"

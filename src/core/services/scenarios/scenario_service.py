@@ -68,7 +68,8 @@ class ScenarioService:
         if scenario == "religious_qa":
             if "knowledge:read_internal" not in identity.permissions:
                 raise PermissionDenied("Knowledge permission required")
-        elif _INTERNAL_PERMISSIONS.get(scenario) not in identity.permissions:
+        elif ("chat:use_internal" not in identity.permissions
+              or _INTERNAL_PERMISSIONS.get(scenario) not in identity.permissions):
             raise PermissionDenied("Scenario permission required")
 
     @staticmethod
@@ -85,6 +86,8 @@ class ScenarioService:
             raise ValueError("Unsupported record kind")
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", key):
             raise ValueError("Invalid record key")
+        if kind != "faq" and audience != "internal":
+            raise PermissionDenied("Non-FAQ records must remain internal")
         if kind == "faq":
             if "religious:verify" not in identity.permissions:
                 raise PermissionDenied("Only approved experts can verify FAQ")
@@ -97,8 +100,6 @@ class ScenarioService:
         else:
             if "scenario:manage" not in identity.permissions:
                 raise PermissionDenied("Record management not permitted")
-            if audience != "internal":
-                raise PermissionDenied("Non-FAQ records must remain internal")
         data = schema.model_validate(payload).model_dump(mode="json")
         if kind == "development_progress" and key != self.progress_key(
                 data["employee_id"], data["position_id"]):
@@ -184,6 +185,10 @@ class ScenarioService:
     def _result(scenario: str, items: list[dict], limitations: list[str],
                 sources: list[dict] | None = None, conflict: bool = False) -> ScenarioResult:
         status = "conflict" if conflict else ("completed" if items else "insufficient_data")
+        # Keep the existing bounded response contract and explicitly disclose overflow.
+        if len(limitations) > 50:
+            limitations = [*limitations[:49],
+                           f"Additional limitations omitted: {len(limitations) - 49}"]
         return ScenarioResult.model_validate({
             "scenario": scenario, "status": status, "items": items,
             "limitations": limitations, "sources": sources or [],

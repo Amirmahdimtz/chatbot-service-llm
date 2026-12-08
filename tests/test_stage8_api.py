@@ -218,3 +218,33 @@ def test_progress_scope_and_reassessment(app):
             "employee_id": "someone-else", "position_id": "senior",
             "completed_skills": {"python": 5},
         }, headers=HEADERS).status_code == 403
+
+
+def test_internal_scenario_requires_chat_permission(app):
+    application, principal = app
+    with TestClient(application) as client:
+        seed(client)
+        principal["identity"] = ChatIdentity("hr-reader", "internal", frozenset({
+            "knowledge:read_internal", "hr:analyze",
+        }), "tenant-a")
+        result = client.post("/api/v1/chat/stream", headers=HEADERS, json={
+            "scenario": "personnel_matching", "message": "Match synthetic personnel",
+            "scenario_input": {"position_id": "senior"},
+        })
+        assert result.status_code == 403
+
+
+def test_self_progress_cannot_use_public_audience(app):
+    application, principal = app
+    with TestClient(application) as client:
+        seed(client)
+        principal["identity"] = ChatIdentity("alice", "internal", frozenset({
+            "chat:use_internal", "development:analyze", "development:self",
+        }), "tenant-a")
+        payload = {"employee_id": "alice", "position_id": "senior",
+                   "completed_skills": {"python": 5}}
+        from src.core.services.scenarios.scenario_service import ScenarioService
+        key = ScenarioService.progress_key("alice", "senior")
+        assert put(client, "development_progress", key, payload, "public").status_code == 403
+        assert client.post("/api/v1/scenario/progress", headers=HEADERS,
+                           json=payload).status_code == 200

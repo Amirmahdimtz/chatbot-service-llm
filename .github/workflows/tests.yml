@@ -212,3 +212,39 @@ jobs:
               }
           }
           Write-Host 'Optional runtime key compatibility passed (missing, empty, present, duplicate; LF/CRLF).'
+
+      - name: Verify UAT port selection without starting Docker
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Tokens = $null
+          $Errors = $null
+          $Ast = [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path '.\scripts\prepare-uat.ps1').ProviderPath,
+              [ref]$Tokens, [ref]$Errors
+          )
+          if ($Errors.Count -ne 0) { throw 'UAT syntax errors.' }
+          $Function = $Ast.Find({
+              param($Node)
+              $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+              $Node.Name -eq 'Find-UatPort'
+          }, $false)
+          if (-not $Function) { throw 'Port selector missing.' }
+          . ([scriptblock]::Create($Function.Extent.Text))
+          # Simulate both occupied sockets and OS bind exclusions deterministically.
+          function Test-UatPortAvailable {
+              param([int]$Port, [int[]]$Occupied)
+              return ($Occupied -notcontains $Port -and $Port -ne 18032)
+          }
+          if ((Find-UatPort 18030 @()) -ne 18030) { throw 'Free default not selected.' }
+          if ((Find-UatPort 18030 @(18030, 18031)) -ne 18033) { throw 'Occupied/excluded port selected.' }
+          if ((Find-UatPort 15462 @(15462)) -ne 15463) { throw 'PostgreSQL range failed.' }
+          if ((Find-UatPort 16363 @(16363)) -ne 16364) { throw 'Qdrant range failed.' }
+          $Rejected = $false
+          try { $null = Find-UatPort 18030 @(18030..18049) }
+          catch {
+              if ($_.Exception.Message -notlike 'No available UAT port in range *') { throw }
+              $Rejected = $true
+          }
+          if (-not $Rejected) { throw 'Exhausted range accepted.' }
+          Write-Host 'UAT port selector checks passed. Actual local bind and Docker startup remain separate.'

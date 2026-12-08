@@ -15,7 +15,9 @@ $Project = 'chatbot-uat'
 $Database = 'chatbot_stage9_uat'
 $EnvPath = Join-Path $Root '.env'
 $Storage = Join-Path $Root 'storage'
-$Ports = @{ app = 18030; postgres = 15462; qdrant = 16363 }
+$FirstPorts = @{ app = 18030; postgres = 15462; qdrant = 16363 }
+$PortKeys = @{ app = 'CHATBOT_APP_PORT'; postgres = 'POSTGRES_HOST_PORT'; qdrant = 'QDRANT_HOST_PORT' }
+$Ports = @{}
 
 function Invoke-DockerChecked {
     param([string[]]$Arguments)
@@ -30,6 +32,31 @@ function Read-OptionalRuntimeKey {
     if ($Entries.Count -gt 1) { throw "Duplicate $Name entries in the private environment file." }
     if ($Entries.Count -eq 0) { return '' }
     return $Entries[0].Groups[1].Value
+}
+
+function Test-UatPortAvailable {
+    param([int]$Port, [int[]]$Occupied)
+    if ($Occupied -contains $Port) { return $false }
+    $Listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
+    try {
+        $Listener.ExclusiveAddressUse = $true
+        $Listener.Start()
+        return $true
+    }
+    catch [Net.Sockets.SocketException] {
+        return $false
+    }
+    finally {
+        $Listener.Stop()
+    }
+}
+
+function Find-UatPort {
+    param([int]$FirstPort, [int[]]$Occupied)
+    foreach ($Candidate in $FirstPort..($FirstPort + 19)) {
+        if (Test-UatPortAvailable $Candidate $Occupied) { return $Candidate }
+    }
+    throw "No available UAT port in range $FirstPort-$($FirstPort + 19)."
 }
 
 function Set-Entry {
@@ -77,12 +104,7 @@ try {
         $Networks -contains ($Project + '_backend')) {
         throw 'UAT project resources already exist. Review status; no automatic reuse or deletion.'
     }
-    $Listening = @(Get-NetTCPConnection -State Listen)
-    foreach ($Port in $Ports.Values) {
-        if (@($Listening | Where-Object { $_.LocalPort -eq $Port }).Count -ne 0) {
-            throw "UAT port already in use: $Port"
-        }
-    }
+    $Occupied = @(Get-NetTCPConnection -State Listen | Select-Object -ExpandProperty LocalPort)
     if ((Test-Path -LiteralPath $Storage) -and @(Get-ChildItem -LiteralPath $Storage -Force).Count -ne 0) {
         throw 'UAT storage is not empty. Refusing to mix datasets.'
     }
@@ -91,7 +113,27 @@ try {
     if ($ExistingEnv -and $RuntimeEnvPath) {
         throw 'Private UAT .env already exists. Runtime credentials will not be overwritten.'
     }
-    if (-not $ExistingEnv) {
+    if ($ExistingEnv) {
+        # Keep the ports chosen at preparation; never silently change an existing profile.
+        $Saved = [IO.File]::ReadAllText($EnvPath)
+        foreach ($Service in @('app', 'postgres', 'qdrant')) {
+            $First = $FirstPorts[$Service]
+            $Port = 0
+            $Value = Read-OptionalRuntimeKey $Saved $PortKeys[$Service]
+            if (-not [int]::TryParse($Value, [ref]$Port) -or
+                $Port -lt $First -or $Port -gt ($First + 19)) {
+                throw "Invalid saved UAT port for $Service."
+            }
+            if (-not (Test-UatPortAvailable $Port $Occupied)) {
+                throw "Saved UAT port already in use or unavailable: $Port"
+            }
+            $Ports[$Service] = $Port
+        }
+    }
+    else {
+        foreach ($Service in @('app', 'postgres', 'qdrant')) {
+            $Ports[$Service] = Find-UatPort $FirstPorts[$Service] $Occupied
+        }
         # Only runtime keys may be reused from an existing private local file.
         # Database password and public API token are always newly generated.
         $Keys = @{}
@@ -110,9 +152,9 @@ try {
         $Contents = [IO.File]::ReadAllText($EnvPath)
         foreach ($Pair in @{
             POSTGRES_DB = $Database
-            POSTGRES_HOST_PORT = '15462'
-            QDRANT_HOST_PORT = '16363'
-            CHATBOT_APP_PORT = '18030'
+            POSTGRES_HOST_PORT = [string]$Ports.postgres
+            QDRANT_HOST_PORT = [string]$Ports.qdrant
+            CHATBOT_APP_PORT = [string]$Ports.app
             CHATBOT_STORAGE_HOST_PATH = './storage'
         }.GetEnumerator()) {
             $Contents = Set-Entry $Contents $Pair.Key $Pair.Value
@@ -162,7 +204,8 @@ try {
     }
 
     Write-Host "UAT preflight: PASS; commit $Head"
-    Write-Host 'Project chatbot-uat; database chatbot_stage9_uat; app 18030; PostgreSQL 15462; Qdrant 16363.'
+    Write-Host "Project chatbot-uat; database chatbot_stage9_uat; app $($Ports.app); PostgreSQL $($Ports.postgres); Qdrant $($Ports.qdrant)."
+    Write-Host "Swagger: http://127.0.0.1:$($Ports.app)/docs"
     Write-Host ('Free Windows RAM (MiB): ' + [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024))
     docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
     if ($LASTEXITCODE -ne 0) { throw 'Container inventory failed.' }
@@ -176,7 +219,7 @@ try {
     Invoke-DockerChecked ($ComposeArgs + @('exec', '-T', 'app', 'python', '-m', 'alembic', '-c', 'src/infrastructure/alembic/alembic.ini', 'upgrade', 'head')) | Out-Host
     Invoke-DockerChecked ($ComposeArgs + @('exec', '-T', 'app', 'python', '-m', 'alembic', '-c', 'src/infrastructure/alembic/alembic.ini', 'current')) | Out-Host
     Invoke-DockerChecked ($ComposeArgs + @('exec', '-T', 'app', 'python', '-m', 'src.infrastructure.scripts.check_infrastructure', '--llm')) | Out-Host
-    $Health = Invoke-RestMethod 'http://127.0.0.1:18030/api/v1/health'
+    $Health = Invoke-RestMethod "http://127.0.0.1:$($Ports.app)/api/v1/health"
     if ($Health.status -cne 'ok') { throw 'UAT liveness failed.' }
     Write-Host 'UAT infrastructure and LLM readiness: PASS. Synthetic seeding and manual UAT remain.'
 }

@@ -38,9 +38,9 @@ Set-Location 'D:\chatbot-service-llm-uat'
 | مورد | تنظیم UAT |
 |---|---|
 | Compose Project | chatbot-uat |
-| FastAPI / Swagger | http://127.0.0.1:18030/docs |
-| PostgreSQL | 127.0.0.1:15462 / chatbot_stage9_uat |
-| Qdrant | 127.0.0.1:16363 |
+| FastAPI / Swagger | 127.0.0.1، اولین پورت آزاد 18030–18049 |
+| PostgreSQL | 127.0.0.1، اولین پورت آزاد 15462–15481 / chatbot_stage9_uat |
+| Qdrant | 127.0.0.1، اولین پورت آزاد 16363–16382 |
 | Storage | storage/ در Checkout مستقل |
 | Model endpoints (از Container) | host.docker.internal:8080 / 8081 / 8082 |
 
@@ -56,7 +56,7 @@ Set-Location 'D:\chatbot-service-llm-uat'
 .\scripts\prepare-uat.ps1 -RuntimeEnvPath 'D:\chatbot-service-llm\.env'
 ~~~
 
-این ابزار فقط کلیدهای سه Runtime را در صورت درخواست، به‌صورت خصوصی و محلی کپی می‌کند؛ Password دیتابیس و Dev Token جدید هستند. هیچ مقدار محرمانه چاپ نمی‌شود. کلید Runtime غایب در فایل قدیمی مانند مقدار خالی در Compose در نظر گرفته می‌شود؛ تعریف تکراری یا قالب نامعتبر همچنان عملیات را متوقف می‌کند. مقدار خالی فقط پیش‌فرض تنظیمات است، نه اثبات دسترسی به Runtime؛ اگر Runtime به کلید نیاز داشته باشد، کلید صحیح را خصوصی تنظیم و اتصال را بررسی کنید. پس از Prepare، فایل .env همان Checkout مستقل است؛ آن را Commit یا ارسال نکنید. اگر .env وجود دارد بدون RuntimeEnvPath اجرای مجدد فقط آن را اعتبارسنجی می‌کند. ابزار در صورت Port یا Resource Conflict متوقف می‌شود؛ هیچ پاک‌سازی خودکار ندارد.
+این ابزار فقط کلیدهای سه Runtime را در صورت درخواست، به‌صورت خصوصی و محلی کپی می‌کند؛ Password دیتابیس و Dev Token جدید هستند. هیچ مقدار محرمانه چاپ نمی‌شود. کلید Runtime غایب در فایل قدیمی مانند مقدار خالی در Compose در نظر گرفته می‌شود؛ تعریف تکراری یا قالب نامعتبر همچنان عملیات را متوقف می‌کند. مقدار خالی فقط پیش‌فرض تنظیمات است، نه اثبات دسترسی به Runtime؛ اگر Runtime به کلید نیاز داشته باشد، کلید صحیح را خصوصی تنظیم و اتصال را بررسی کنید. پس از Prepare، فایل .env همان Checkout مستقل است؛ آن را Commit یا ارسال نکنید. اگر .env وجود دارد بدون RuntimeEnvPath اجرای مجدد فقط آن را اعتبارسنجی می‌کند. در آماده‌سازی اولیه، ابزار اولین پورت آزاد هر محدوده را با بررسی Listener و امکان Bind محلی انتخاب و در .env ذخیره می‌کند؛ URL واقعی Swagger را از خروجی بخوانید. در اجرای بعدی همان پورت ذخیره‌شده بررسی می‌شود و در صورت اشغال تغییر خودکار ندارد. اگر کل محدوده اشغال یا Resource Conflict وجود داشته باشد، عملیات متوقف می‌شود؛ هیچ پاک‌سازی خودکار ندارد. بررسی Bind تضمین رزرو پورت تا زمان Start نیست.
 
 ### Runtimeهای مدل
 
@@ -79,7 +79,7 @@ docker compose --project-name chatbot-uat --env-file .env -f compose.yaml exec -
 
 ## ۴. Seed داده مصنوعی و آزمون اولیه
 
-Python را از venv همین Clone یا venv توسعه‌دهنده روی دستگاه مشترک انتخاب کنید. از داخل Checkout UAT اجرا کنید. قبل از Seed، خروجی ps و پورت‌ها باید دقیقاً با جدول بالا تطابق داشته باشند؛ فایل خصوصی .env و Process env نباید Override ناخواسته داشته باشند. اجرای Seed فقط روی Database اختصاصی chatbot_stage9_uat مجاز است. اسکریپت اصلی Seed به Marker ایزوله و نام Database اختصاصی نیاز دارد.
+Python را از venv همین Clone یا venv توسعه‌دهنده روی دستگاه مشترک انتخاب کنید. از داخل Checkout UAT اجرا کنید. قبل از Seed، خروجی ps و پورت‌های واقعی باید با پروفایل اختصاصی ذخیره‌شده و محدوده‌های جدول بالا تطابق داشته باشند؛ فایل خصوصی .env و Process env نباید Override ناخواسته داشته باشند. اجرای Seed فقط روی Database اختصاصی chatbot_stage9_uat مجاز است. اسکریپت اصلی Seed به Marker ایزوله و نام Database اختصاصی نیاز دارد.
 
 ~~~powershell
 # For a fresh evaluator clone:
@@ -95,11 +95,16 @@ $Config = (docker compose --project-name chatbot-uat --env-file .env -f compose.
 if ($LASTEXITCODE -ne 0 -or $Config.name -ne 'chatbot-uat' -or
     $Config.services.postgres.environment.POSTGRES_DB -ne 'chatbot_stage9_uat' -or
     $Config.services.postgres.ports[0].host_ip -ne '127.0.0.1' -or
-    [int]$Config.services.postgres.ports[0].published -ne 15462 -or
-    $Config.services.app.ports[0].host_ip -ne '127.0.0.1' -or
-    [int]$Config.services.app.ports[0].published -ne 18030) {
+    $Config.services.app.ports[0].host_ip -ne '127.0.0.1') {
     throw 'UAT configuration mismatch.'
 }
+$PgPort = [int]$Config.services.postgres.ports[0].published
+$AppPort = [int]$Config.services.app.ports[0].published
+if ($PgPort -lt 15462 -or $PgPort -gt 15481 -or
+    $AppPort -lt 18030 -or $AppPort -gt 18049) {
+    throw 'UAT port outside permitted range.'
+}
+$Api = "http://127.0.0.1:$AppPort"
 $PgId = docker compose --project-name chatbot-uat --env-file .env -f compose.yaml ps -q postgres
 if ($LASTEXITCODE -ne 0 -or -not $PgId) { throw 'UAT PostgreSQL is not running.' }
 $AppId = docker compose --project-name chatbot-uat --env-file .env -f compose.yaml ps -q app
@@ -111,19 +116,19 @@ foreach ($Id in @($PgId, $AppId)) {
     }
 }
 $PgBinding = docker port $PgId 5432/tcp
-if ($LASTEXITCODE -ne 0 -or $PgBinding -ne '127.0.0.1:15462') { throw 'Wrong PostgreSQL binding.' }
+if ($LASTEXITCODE -ne 0 -or $PgBinding -ne "127.0.0.1:$PgPort") { throw 'Wrong PostgreSQL binding.' }
 $AppBinding = docker port $AppId 8000/tcp
-if ($LASTEXITCODE -ne 0 -or $AppBinding -ne '127.0.0.1:18030') { throw 'Wrong app binding.' }
+if ($LASTEXITCODE -ne 0 -or $AppBinding -ne "127.0.0.1:$AppPort") { throw 'Wrong app binding.' }
 $Password = $Config.services.postgres.environment.POSTGRES_PASSWORD
 if ($Password -cnotmatch '^[A-Za-z0-9_-]{32,}$') { throw 'Invalid UAT database credential.' }
 try {
     $env:CHATBOT_STAGE9_ISOLATED = '1'
-    $env:CHATBOT_STAGE9_TEST_DATABASE_URL = "postgresql+asyncpg://chatbot:${Password}@127.0.0.1:15462/chatbot_stage9_uat"
+    $env:CHATBOT_STAGE9_TEST_DATABASE_URL = "postgresql+asyncpg://chatbot:${Password}@127.0.0.1:${PgPort}/chatbot_stage9_uat"
     & $Python -m src.infrastructure.scripts.seed_stage9 --seed
     if ($LASTEXITCODE -ne 0) { throw 'Scenario seed failed.' }
     $env:CHATBOT_DEV_API_TOKEN = $Config.services.app.environment.CHATBOT_DEV_API_TOKEN
     $Report = 'benchmarks/results/uat-smoke-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json'
-    & $Python -m src.infrastructure.scripts.benchmark_stage5_fa --base-url http://127.0.0.1:18030 --mode smoke --run-id uat-demo-v1 --output $Report --confirm-write
+    & $Python -m src.infrastructure.scripts.benchmark_stage5_fa --base-url $Api --mode smoke --run-id uat-demo-v1 --output $Report --confirm-write
     if ($LASTEXITCODE -ne 0) { throw 'Public document seed or retrieval failed.' }
 }
 finally {
@@ -136,7 +141,7 @@ finally {
 
 ## ۵. راهنمای تست رئیس در Swagger
 
-به http://127.0.0.1:18030/docs بروید. از .env خصوصی همان UAT مقدار CHATBOT_DEV_API_TOKEN را در حافظه بخوانید، در Swagger Authorize فقط خود Token را وارد کنید. برای Clipboard:
+به URL واقعی Swagger که در خروجی Prepare چاپ شده است بروید؛ مثال در صورت آزاد بودن پورت پیش‌فرض: http://127.0.0.1:18030/docs. از .env خصوصی همان UAT مقدار CHATBOT_DEV_API_TOKEN را در حافظه بخوانید، در Swagger Authorize فقط خود Token را وارد کنید. برای Clipboard:
 
 ~~~powershell
 $Line = Get-Content -LiteralPath '.env' | Where-Object { $_ -match '^CHATBOT_DEV_API_TOKEN=' } | Select-Object -First 1
@@ -180,6 +185,7 @@ Remove-Variable Token, Line
 برای دیدن Streaming زنده خارج از Swagger، اسکریپت موجود، با .env همین Checkout مستقل:
 
 ~~~powershell
+# Replace 18030 with the actual UAT app port printed by Prepare.
 .\scripts\test-chat-stream.ps1 -ApiUrl 'http://127.0.0.1:18030/api/v1/chat/stream'
 ~~~
 

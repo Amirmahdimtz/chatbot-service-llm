@@ -1357,3 +1357,9 @@ Tested software commit: `365cacce3337b8222d2db271e46faa16b692aa9f`.
 - Windows worktree creation on 6737bf2 succeeded. Preflight stopped before creating the UAT environment because the optional embedding key did not have exactly one entry in the legacy source env.
 - Optional missing runtime keys now use the same empty default as Compose; duplicate entries and invalid key formats still stop preparation. Source env, application authentication and model settings are unchanged. Focused Windows CI tests cover absent, empty, present and duplicate keys with LF/CRLF.
 - Local retry, runtime connectivity, deployment and seed remain pending.
+
+### UAT host port conflict handling
+
+- Windows preflight on 0284e68 stopped before env creation/deployment because host port 18030 was occupied. No existing service stopped.
+- Initial preparation now selects the first available loopback port per bounded range (app 18030-18049, PostgreSQL 15462-15481, Qdrant 16363-16382); uses listener inspection and an exclusive bind probe. Selected ports are stored in the dedicated env. Subsequent Start validates the saved values and rejects conflicts rather than silently remapping them. Bind probes do not reserve ports until Docker starts.
+- Runbook seed and smoke URLs follow the selected ports. CI selector checks added with simulated occupied/excluded ports and exhausted range. Local preflight and Docker execution remain pending. Prior optional-key CI 48059969828 passed.

@@ -17,6 +17,7 @@ TRANSLATION = str.maketrans({"ي": "ی", "ك": "ک", "ى": "ی", "\u00a0": " ", 
 class TextChunk:
     text: str
     location: dict[str, object]
+    ocr_quality: dict[str, object] | None = None
 
 
 def normalize_persian(text: str) -> str:

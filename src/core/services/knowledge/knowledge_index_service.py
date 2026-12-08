@@ -158,10 +158,17 @@ class KnowledgeIndexService:
                         },
                     })
                 await self._vectors.upsert_async(document.audience, points)
+            extraction_metadata = {"sections": len(sections), "chunks": len(chunks)}
+            ocr_pages = [
+                {"page": section.location["page"], **section.ocr_quality}
+                for section in sections if section.ocr_quality is not None
+            ]
+            if ocr_pages:
+                extraction_metadata["ocr_pages"] = ocr_pages
             success = await self._documents.complete_index_async(
                 document.id, previous_version, new_version, storage_key, checksum,
                 self._embedding.model_version, point_ids,
-                {"sections": len(sections), "chunks": len(chunks)},
+                extraction_metadata,
             )
             if not success:
                 raise ResourceConflict("Document changed during indexing")
@@ -174,7 +181,8 @@ class KnowledgeIndexService:
             return await self._owned_async(identity, document.id)
         except Exception as exc:
             await self._documents.mark_failed_async(
-                document.id, getattr(exc, "code", type(exc).__name__.upper())[:64]
+                document.id, (str(exc) if isinstance(exc, DocumentProcessingError)
+                              else getattr(exc, "code", type(exc).__name__.upper()))[:64]
             )
             raise
 

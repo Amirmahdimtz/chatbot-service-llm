@@ -6,6 +6,7 @@ import csv
 from dataclasses import dataclass
 from io import BytesIO, StringIO
 import json
+import math
 from pathlib import Path
 import shutil
 import subprocess
@@ -86,6 +87,41 @@ class DocumentProcessor:
             raise DocumentProcessingError("DOCUMENT_EMPTY")
         return sections
 
+    @staticmethod
+    def _ocr_quality(tsv: str, language: str) -> dict[str, object]:
+        """Report engine confidence, not measured transcription accuracy."""
+        threshold = 70.0
+        report: dict[str, object] = {
+            "language": language,
+            "review_required": True,
+            "quality_status": "confidence_unavailable",
+            "low_confidence_threshold": threshold,
+        }
+        try:
+            reader = csv.DictReader(StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE)
+            if not {"level", "conf", "text"}.issubset(reader.fieldnames or []):
+                return report
+            scores = []
+            for row in reader:
+                if row["level"] != "5" or not (row["text"] or "").strip():
+                    continue
+                score = float(row["conf"])
+                if not math.isfinite(score) or not 0 <= score <= 100:
+                    return report
+                scores.append(score)
+        except (csv.Error, TypeError, ValueError):
+            return report
+        if not scores:
+            return report
+        low = sum(score < threshold for score in scores)
+        return dict(
+            report,
+            word_count=len(scores),
+            mean_confidence=round(sum(scores) / len(scores), 2),
+            low_confidence_words=low,
+            quality_status="low_confidence" if low else "unverified",
+        )
+
     def _extract(self, content: bytes, extension: str) -> list[TextChunk]:
         if extension == "txt":
             return [TextChunk(content.decode("utf-8-sig"), {"section": "text"})]
@@ -163,16 +199,24 @@ class DocumentProcessor:
                     raise DocumentProcessingError("PAGE_LIMIT_EXCEEDED")
                 for number, page in enumerate(document, 1):
                     text = page.get_text("text")
+                    ocr_quality = None
                     if len(text.strip()) < 20 and self._ocr:
                         try:
                             pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
                             image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                            text = pytesseract.image_to_string(image, lang=self._ocr_language,
-                                                               config="--psm 3", timeout=45)
+                            # Tesseract defaults to PSM 3. Obtain text and TSV from the
+                            # same recognition pass rather than rerunning the OCR engine.
+                            text, tsv = pytesseract.run_and_get_multiple_output(
+                                image, extensions=["txt", "tsv"],
+                                lang=self._ocr_language, timeout=45,
+                            )
+                            ocr_quality = self._ocr_quality(tsv, self._ocr_language)
                         except (RuntimeError, pytesseract.TesseractError, pytesseract.TesseractNotFoundError) as exc:
                             raise DocumentProcessingError("OCR_UNAVAILABLE") from exc
                     if not text.strip():
                         raise DocumentProcessingError("PDF_PAGE_EMPTY")
-                    sections.append(TextChunk(text, {"page": number}))
+                    if ocr_quality is not None and not any(char.isalnum() for char in text):
+                        raise DocumentProcessingError("OCR_TEXT_INVALID")
+                    sections.append(TextChunk(text, {"page": number}, ocr_quality))
             return sections
         raise DocumentProcessingError("UNSUPPORTED_DOCUMENT")

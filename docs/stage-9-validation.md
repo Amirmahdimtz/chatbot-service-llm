@@ -1206,3 +1206,42 @@ new responses or changing document/index state. R05 remains
 partial; model semantic reliability and latency are open release
 risks. No production model acceptance, no change to default runtime,
 no main project step 10.
+
+
+### R05 persistence follow-up and R06 isolated document lifecycle (2026-12-08)
+
+Reported Windows GET history verification passed 4/4 conversations,
+8/8 message hashes, IDs, roles, sequence and statuses; exit 0.
+The recovered Agent fallback log is not request-correlated and cannot
+be assigned to the latest 189.60 s request. R05 remains partial for
+model quality and SLA; no further narrow model benchmarks required.
+
+Isolated r06-lifecycle stack, app port 18021 (18020 bind conflict),
+PostgreSQL 15452, Qdrant 16353, independent volumes/network and
+D:\\chatbot-r06-storage. Alembic 20261115_04 head; infrastructure checks
+PostgreSQL/Qdrant/storage PASS, LLM check not run. Synthetic HTTP probe
+run 5039ba563d: all 7 formats ingested (9 initial chunks), 10/10 retrieval
+checks, TXT version 1 -> 2 replacement -> 3 reindex with stable v2/v3
+checksum, old version preserved after invalid replacement, duplicate 409,
+unauthorized publish/internal register 403, retry without pending 409,
+invalid PDF 422. Exit 0. Positive publish and provider-failure recovery
+not run on real stack; existing controlled tests passed as part of 25/25
+Windows regression (13.77 s). Real legacy DOC and English OCR smoke passed.
+
+Persian OCR: Tesseract 5.3.0 with fas/eng/osd installed. Oversized
+fixtures returned empty text across PSM 3/6/7. A4 20px yielded 3/3
+expected lines via actual processor; 24px 1/3, both retained two workdays.
+Controlled same-raster PSM 3 language comparison: fas+eng 6/10 lines,
+1/3 fully matched; fas 9/10 lines, 2/3 fully matched. Bilingual identifier
+R06-47 was not faithfully recognized by either language setting.
+No broad switch to fas, no DPI/timeout change; accuracy not certified.
+
+Implement per-page OCR confidence reporting with a single Tesseract
+text+TSV pass, review_required even for high confidence, threshold 70
+for diagnostic low-confidence word counts only. Unusable OCR text is
+rejected and processing_error retains the extraction code. Existing JSON
+extraction_metadata exposes reports; no migration or permission change.
+No automatic confidence-based acceptance or rejection of nonempty text.
+Tests added; new code execution and CI acceptance pending at recording.
+R06 remains partial pending software verification and OCR accuracy risk;
+main project step 10 not started.

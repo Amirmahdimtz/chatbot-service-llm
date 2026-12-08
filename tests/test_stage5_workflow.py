@@ -164,3 +164,41 @@ async def test_publication_cannot_be_spoofed_and_internal_isolated(system):
     outsider = ChatIdentity("other", "internal", frozenset({"knowledge:read_internal"}), "tenant-two")
     assert await index.retrieve_async(outsider, "محرمانه") == []
     assert len(await index.retrieve_async(internal, "محرمانه")) == 1
+
+
+@pytest.mark.asyncio
+async def test_ocr_quality_metadata_and_invalid_replacement(system, monkeypatch):
+    import fitz
+    import pytesseract
+    from src.infrastructure.providers.document.document_processor import DocumentProcessingError
+
+    metadata, index, models, vectors, repo = system
+    owner = ChatIdentity("alice", "public", frozenset({"knowledge:write"}))
+    doc = await metadata.register_async(owner, "Scanned synthetic", "pdf", None, "fa", None, "public")
+    monkeypatch.setattr(index._processor, "_ocr", True)
+    monkeypatch.setattr(
+        pytesseract, "run_and_get_multiple_output",
+        lambda *args, **kwargs: ("Synthetic OCR text", "level\tconf\ttext\n5\t31\tSynthetic"),
+    )
+
+    def pdf_bytes(width):
+        with fitz.open() as pdf:
+            pdf.new_page(width=width)
+            return pdf.tobytes()
+
+    fresh = await index.ingest_async(owner, doc.id, "scan.pdf", pdf_bytes(595))
+    assert fresh.status == "approved"
+    assert fresh.extraction_metadata["ocr_pages"] == [{
+        "page": 1, "language": "fas+eng", "review_required": True,
+        "quality_status": "low_confidence", "low_confidence_threshold": 70.0,
+        "word_count": 1, "mean_confidence": 31.0, "low_confidence_words": 1,
+    }]
+    monkeypatch.setattr(pytesseract, "run_and_get_multiple_output", lambda *a, **kw: ("!?", ""))
+    with pytest.raises(DocumentProcessingError, match="OCR_TEXT_INVALID"):
+        await index.ingest_async(owner, doc.id, "scan.pdf", pdf_bytes(600), replace=True)
+    preserved = await metadata.get_async(doc.id, owner, "public")
+    assert preserved.status == "approved" and preserved.version == 1
+    assert preserved.processing_error == "OCR_TEXT_INVALID"
+    assert preserved.extraction_metadata == fresh.extraction_metadata
+    assert preserved.chunk_ids == fresh.chunk_ids
+    assert all(point["payload"]["version"] == 1 for point in vectors.points["public"].values())

@@ -191,3 +191,62 @@ async def test_qdrant_collection_schema_and_queries(monkeypatch):
     assert len(await provider.query_async("public", [1, 2, 3], "dense", {"must": []}, 5)) == 1
     with pytest.raises(VectorIndexError):
         provider.collection("unknown")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tsv,status,word_count,low_count",
+    [
+        ("level\\tconf\\ttext\\n5\\t95.5\\tWord\\n5\\t30.25\\tOther", "low_confidence", 2, 1),
+        ("level\\tconf\\ttext\\n5\\t96\\tWord", "unverified", 1, 0),
+        ("level\\tconf\\ttext\\n5\\tnan\\tWord", "confidence_unavailable", None, None),
+        ("invalid", "confidence_unavailable", None, None),
+    ],
+)
+async def test_ocr_quality_reports_without_altering_text(monkeypatch, tsv, status, word_count, low_count):
+    import pytesseract
+    calls = []
+
+    def recognize(image, *, extensions, lang, timeout):
+        calls.append((extensions, lang, timeout))
+        return "Synthetic OCR text 123", tsv.replace("\\t", "\t").replace("\\n", "\n")
+
+    monkeypatch.setattr(pytesseract, "run_and_get_multiple_output", recognize)
+    with fitz.open() as pdf:
+        pdf.new_page()
+        content = pdf.tobytes()
+    sections = await DocumentProcessor(Config()).extract_async(content, "pdf")
+    assert calls == [(["txt", "tsv"], "fas+eng", 45)]
+    assert sections[0].text == "Synthetic OCR text 123"
+    assert sections[0].location == {"page": 1}
+    quality = sections[0].ocr_quality
+    assert quality["quality_status"] == status
+    assert quality["review_required"] is True
+    assert quality.get("word_count") == word_count
+    assert quality.get("low_confidence_words") == low_count
+    assert "Word" not in repr(quality)
+    assert chunk_sections(sections)[0].location == {"page": 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,code", [("  ", "PDF_PAGE_EMPTY"), ("!?...", "OCR_TEXT_INVALID")])
+async def test_unusable_ocr_text_is_rejected(monkeypatch, text, code):
+    import pytesseract
+    monkeypatch.setattr(pytesseract, "run_and_get_multiple_output", lambda *a, **kw: (text, ""))
+    with fitz.open() as pdf:
+        pdf.new_page()
+        content = pdf.tobytes()
+    with pytest.raises(DocumentProcessingError, match=code):
+        await DocumentProcessor(Config()).extract_async(content, "pdf")
+
+
+@pytest.mark.asyncio
+async def test_native_pdf_does_not_run_ocr(monkeypatch):
+    import pytesseract
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Native PDF unexpectedly invoked OCR")
+
+    monkeypatch.setattr(pytesseract, "run_and_get_multiple_output", unexpected)
+    sections = await DocumentProcessor(Config()).extract_async(documents()["pdf"], "pdf")
+    assert sections[0].ocr_quality is None

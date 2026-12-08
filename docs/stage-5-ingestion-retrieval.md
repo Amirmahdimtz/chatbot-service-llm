@@ -321,3 +321,20 @@ A deterministic 10-document/20-question synthetic Persian evaluation harness is 
 - Real local Qwen3 Embedding and BGE Reranker performance/quality, RAM use,
   dimension and scorer compatibility remain to be measured on Windows.
   Until this evidence exists, Stage 5 must be reported **partial**.
+
+
+### R06 scanned-PDF extraction quality
+
+For new OCR ingestions and explicit reindex operations, the existing
+`extraction_metadata.ocr_pages` list reports page number, OCR language,
+`review_required: true`, and `quality_status` (low_confidence,
+unverified, or confidence_unavailable). When TSV scores are valid,
+word_count, mean_confidence, low_confidence_words and
+low_confidence_threshold (70) are included. Scores are engine
+confidence estimates, not measured transcription correctness. Review
+scanned documents, especially mixed-language identifiers and numeric
+values, before relying on them. High confidence does not establish
+accuracy; low confidence is a warning rather than a calibrated rejection
+threshold. Empty and punctuation-only OCR are extraction errors.
+No raw recognized words are copied into quality reports. Existing
+versions are unchanged; no automatic corpus reindex is performed.

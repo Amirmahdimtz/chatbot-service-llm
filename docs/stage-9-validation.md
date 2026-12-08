@@ -1115,3 +1115,47 @@ Proceed with fresh synthetic conversation recall and persisted
 history inspection, structured planner and real authorized Agent/RAG
 validation using 1.7B. Semantic correctness remains an open release
 risk; R05 partial. Main project step 10 is not started.
+
+
+### R05 — sampled memory persistence and structured decisions
+
+Windows checkout b2db047, prior CI run 48022259530 successful.
+Three real general SSE turns on one fresh synthetic conversation
+completed in 32.52, 28.91 and 26.71 seconds, with first deltas
+at 21.95, 18.35 and 21.33 seconds. Final answer recalled both the
+synthetic name and identifier after an unrelated question. Turn 1
+repeated part of the instruction; Turn 2 had awkward Persian.
+GET conversation returned six messages with sequential order,
+alternating roles, completed statuses and matching assistant IDs.
+A separate read-only HTTPX check reported strict UTF-8 decoding
+and SHA256 content integrity passes for all six messages against
+the original user texts and concatenated SSE deltas. The observed
+PowerShell history mojibake is therefore not stored-content corruption
+in this sample. No persistence or encoding code change warranted.
+This is sampled memory acceptance, not a general recall guarantee.
+
+A separate three-case structured decision probe verified the
+active 1.7B model, used the real LlamaCppProvider.complete_json_async,
+AgentService._decision_schema and ToolDecision.model_validate,
+with synthetic tool specs, planner prompt and observation, temperature
+0 and timeout 120 s. No tools executed; this does not reproduce the
+full deployed planner prompt or actual registry.
+
+| Case | DTO valid | Action/tool correct | Arguments expected | Total ms |
+| --- | --- | --- | --- | ---: |
+| Search | yes | yes | yes (original Persian question) | 37992.18 |
+| List two | yes | yes | no (limit=5) | 8759.65 |
+| Finish after evidence | yes | no (search again) | no | 28110.16 |
+
+All three DTOs validated; only one meets every expected condition.
+The list limit is type/range valid but semantically wrong. Preserve
+the existing deterministic explicit-list path, duplicate-call guard,
+authorization, schema validation and bounded tool-call budget.
+A repeated search choice in a synthetic observation does not prove
+a duplicate real tool execution. No new production planner change
+from this narrow probe. Next: verify real guarded list/search,
+positive RAG and insufficient-evidence behavior on the existing
+synthetic corpus, and inspect actual SSE terminal states, sources,
+tool call counts and persisted history. No document/index writes.
+R05 remains partial: semantic quality and release readiness open;
+main project step 10 not started.

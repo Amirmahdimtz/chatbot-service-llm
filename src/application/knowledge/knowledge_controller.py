@@ -46,7 +46,8 @@ class KnowledgeController:
                 return api_error("CONFLICT", "Document is busy, duplicate or in a conflicting state.", 409, request_id)
             if isinstance(exc, DocumentProcessingError):
                 code = str(exc)
-                status = 413 if code in ("DOCUMENT_TOO_LARGE", "ZIP_LIMIT_EXCEEDED") else 422
+                status = 413 if code in ("DOCUMENT_TOO_LARGE", "ZIP_LIMIT_EXCEEDED",
+                                         "PDF_RASTER_LIMIT_EXCEEDED") else 422
                 return api_error(code, "Document validation or extraction failed.", status, request_id)
             if isinstance(exc, (EmbeddingError, RerankingError, VectorIndexError, StorageError)):
                 return api_error("DEPENDENCY_UNAVAILABLE", "Knowledge processing dependency unavailable.", 503, request_id)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from uuid import uuid4
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, JSON, String, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, JSON, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 from src.infrastructure.context.sql_db.psql_dbcontext import Base
 
@@ -15,7 +15,10 @@ class KnowledgeDocument(Base):
         CheckConstraint("status IN ('registered', 'processing', 'failed', 'approved')", name="ck_knowledge_status"),
         CheckConstraint("version >= 1", name="ck_knowledge_version"),
         Index("ix_knowledge_owner_audience_created", "owner_id", "audience", "created_at", "id"),
-        Index("ix_knowledge_checksum_scope", "owner_id", "audience", "checksum", unique=True),
+        Index("ix_knowledge_checksum_no_tenant", "owner_id", "audience", "checksum", unique=True,
+              postgresql_where=text("tenant_id IS NULL"), sqlite_where=text("tenant_id IS NULL")),
+        Index("ix_knowledge_checksum_tenant", "owner_id", "audience", "tenant_id", "checksum", unique=True,
+              postgresql_where=text("tenant_id IS NOT NULL"), sqlite_where=text("tenant_id IS NOT NULL")),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))

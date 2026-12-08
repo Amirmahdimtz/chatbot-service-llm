@@ -1279,3 +1279,24 @@ Remaining risks: 200-record catalogue limit, actual organizational
 identity integration, production model quality and SLA.
 Latest CI status not independently verified.
 Main project step 10 has not started.
+
+
+### R08 security regression and PostgreSQL verification
+
+- Security baseline: 58 passed, 1 skipped.
+- Identity regression: 16 passed in 17.66 s.
+- Targeted security regression: 125 passed in 28.96 s.
+- Tenant and migration tests: 9 passed in 11.66 s.
+- Full regression: 391 passed, 3 skipped in 76.93 s.
+- All executed test suites returned exit code 0.
+- PostgreSQL chatbot_stage9_ci upgraded from 20261115_04
+  to 20261208_05 successfully.
+- Partial unique indexes and cross-tenant checksum acceptance passed.
+- Same-tenant and NULL-tenant public duplicates were rejected.
+- Rollback and preservation checks passed.
+- Preserved rows: 2 knowledge documents, 18 scenario records,
+  13 conversations, 26 chat messages, 0 feedback; total 59.
+- Two synthetic migration fixtures remain in the isolated database.
+- Active application databases have not been migrated.
+- CI verification and production security acceptance remain pending.
+- Main project step 10 has not started.

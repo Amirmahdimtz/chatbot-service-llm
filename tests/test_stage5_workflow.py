@@ -202,3 +202,25 @@ async def test_ocr_quality_metadata_and_invalid_replacement(system, monkeypatch)
     assert preserved.extraction_metadata == fresh.extraction_metadata
     assert preserved.chunk_ids == fresh.chunk_ids
     assert all(point["payload"]["version"] == 1 for point in vectors.points["public"].values())
+
+
+@pytest.mark.asyncio
+async def test_checksum_deduplication_is_tenant_scoped(system):
+    metadata, index, models, vectors, repo = system
+    permissions = frozenset({"knowledge:write", "knowledge:read_internal"})
+    first = ChatIdentity("same-subject", "internal", permissions, "tenant-one")
+    second = ChatIdentity("same-subject", "internal", permissions, "tenant-two")
+    content = b"Synthetic same document across tenants"
+    first_doc = await metadata.register_async(first, "First", "txt", None, "fa", None, "internal")
+    second_doc = await metadata.register_async(second, "Second", "txt", None, "fa", None, "internal")
+    a = await index.ingest_async(first, first_doc.id, "sample.txt", content)
+    b = await index.ingest_async(second, second_doc.id, "sample.txt", content)
+    assert a.status == b.status == "approved" and a.checksum == b.checksum
+    assert {hit["document_id"] for hit in await index.retrieve_async(first, "document")} == {a.id}
+    assert {hit["document_id"] for hit in await index.retrieve_async(second, "document")} == {b.id}
+    with pytest.raises(ResourceNotFound):
+        await metadata.get_async(a.id, second, "internal")
+    for principal in (first, second):
+        duplicate = await metadata.register_async(principal, "Duplicate", "txt", None, "fa", None, "internal")
+        with pytest.raises(ResourceConflict, match="Duplicate document"):
+            await index.ingest_async(principal, duplicate.id, "sample.txt", content)

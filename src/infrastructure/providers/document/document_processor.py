@@ -24,6 +24,10 @@ class DocumentProcessingError(RuntimeError):
 
 @inject
 class DocumentProcessor:
+    # Bound RGB raster allocation before invoking MuPDF on untrusted pages.
+    _MAX_RASTER_SIDE = 8192
+    _MAX_RASTER_PIXELS = 16_000_000
+
     SUPPORTED = frozenset({"pdf", "txt", "doc", "docx", "json", "csv", "xlsx"})
 
     def __init__(self, config_reader: ConfigReader) -> None:
@@ -51,7 +55,7 @@ class DocumentProcessor:
         if extension in {"docx", "xlsx"}:
             self._validate_zip(content, extension)
         if extension in {"txt", "csv", "json"}:
-            if b"\x00" in content[:4096]:
+            if b"\x00" in content:
                 raise DocumentProcessingError("INVALID_ENCODING")
             try:
                 content.decode("utf-8-sig", errors="strict")
@@ -72,6 +76,8 @@ class DocumentProcessor:
                 required = "word/document.xml" if extension == "docx" else "xl/workbook.xml"
                 if required not in archive.namelist():
                     raise DocumentProcessingError("INVALID_OFFICE_FILE")
+        except DocumentProcessingError:
+            raise
         except (BadZipFile, OSError, RuntimeError) as exc:
             raise DocumentProcessingError("INVALID_OFFICE_FILE") from exc
 
@@ -201,8 +207,18 @@ class DocumentProcessor:
                     text = page.get_text("text")
                     ocr_quality = None
                     if len(text.strip()) < 20 and self._ocr:
+                        matrix = fitz.Matrix(2, 2)
+                        bounds = page.rect * matrix
+                        if not (0 < bounds.width <= self._MAX_RASTER_SIDE
+                                and 0 < bounds.height <= self._MAX_RASTER_SIDE):
+                            raise DocumentProcessingError("PDF_RASTER_LIMIT_EXCEEDED")
+                        raster = bounds.irect
+                        if (not 0 < raster.width <= self._MAX_RASTER_SIDE
+                                or not 0 < raster.height <= self._MAX_RASTER_SIDE
+                                or raster.width * raster.height > self._MAX_RASTER_PIXELS):
+                            raise DocumentProcessingError("PDF_RASTER_LIMIT_EXCEEDED")
                         try:
-                            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                            pix = page.get_pixmap(matrix=matrix, alpha=False)
                             image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                             # Tesseract defaults to PSM 3. Obtain text and TSV from the
                             # same recognition pass rather than rerunning the OCR engine.

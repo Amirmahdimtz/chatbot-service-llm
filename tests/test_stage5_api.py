@@ -139,3 +139,55 @@ def test_upload_type_validation_and_idor(client, monkeypatch):
     }, files={"file": ("something.pdf", b"%PDF-not-real", "application/pdf")})
     assert response.status_code == 404
     assert http.get(f"/api/v1/knowledge/{id_}", headers={"Authorization": "Bearer bob"}).status_code == 404
+
+
+def test_upload_security_limits_return_413_without_indexing(client):
+    from io import BytesIO
+    from zipfile import ZIP_DEFLATED, ZipFile
+    import fitz
+
+    http, points = client
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"A" * 300_000)
+    with fitz.open() as pdf:
+        pdf.new_page(width=3000, height=3000)
+        oversized_pdf = pdf.tobytes()
+    for extension, content, code in (
+        ("docx", buffer.getvalue(), "ZIP_LIMIT_EXCEEDED"),
+        ("pdf", oversized_pdf, "PDF_RASTER_LIMIT_EXCEEDED"),
+    ):
+        registered = http.post("/api/v1/knowledge/", headers=HEADERS, json={
+            "title": "Synthetic rejected upload", "source_type": extension, "audience": "public",
+        })
+        assert registered.status_code == 201
+        identifier = registered.json()["id"]
+        rejected = http.post(f"/api/v1/knowledge/{identifier}/upload", headers=HEADERS,
+                             files={"file": (f"sample.{extension}", content)})
+        assert rejected.status_code == 413
+        assert rejected.json()["error"]["code"] == code
+        stored = http.get(f"/api/v1/knowledge/{identifier}", headers=HEADERS).json()
+        assert stored["status"] != "approved"
+        assert not points
+
+
+@pytest.mark.parametrize("filename", ["../outside.txt", "folder/sample.txt"])
+def test_upload_path_traversal_is_rejected(client, filename):
+    http, points = client
+    registered = http.post("/api/v1/knowledge/", headers=HEADERS, json={
+        "title": "Synthetic traversal", "source_type": "txt", "audience": "public",
+    })
+    assert registered.status_code == 201
+    identifier = registered.json()["id"]
+    response = http.post(f"/api/v1/knowledge/{identifier}/upload", headers=HEADERS,
+                         files={"file": (filename, b"synthetic text")})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "INVALID_FILENAME"
+    assert not points
+
+
+def test_non_ascii_http_bearer_returns_401(client):
+    http, _ = client
+    response = http.get("/api/v1/knowledge/", headers=[(b"authorization", b"Bearer \xe9")])
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHENTICATED"

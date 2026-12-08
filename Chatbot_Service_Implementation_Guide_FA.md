@@ -2,7 +2,7 @@
 
 > **نام فایل:** `Chatbot_Service_Implementation_Guide_FA.md`  
 > **پروژه:** `chatbot-service-llm`  
-> **نسخه سند:** `1.6.30`
+> **نسخه سند:** `1.6.31`
 > **تاریخ تدوین:** `2026-11-10`  
 > **وضعیت:** قرارداد محصول و تصمیم‌های معماری مورد توافق؛ برخی تنظیمات مدل و استقرار محلی تا زمان Benchmark قابل اصلاح هستند.  
 > **سند همراه و الزامی:** `Service_Architecture_Guide_FA.md`
@@ -605,6 +605,21 @@ data: {"status":"completed"}
 - محدودکردن دسترسی Network/Volume به Qdrant، PostgreSQL و LLM Server؛ برای استقرار واقعی تنظیمات TLS/Authentication و Secret Management باید مطابق سیاست سازمان اعمال شوند.
 - در صورت فعال نبودن Provider هویت مورد اعتماد در Production، دسترسی به دانش داخلی باید fail closed باشد.
 
+
+#### R08 security hardening (2026-12-08)
+
+- Reject non-ASCII bearer tokens before constant-time comparison.
+- Preserve ZIP expansion limit errors and HTTP 413 responses.
+- Reject NUL bytes throughout bounded TXT, CSV and JSON inputs.
+- Limit PDF OCR rasterization to 8192 pixels per side and
+  16 million pixels per image before allocation.
+- Scope checksum deduplication by owner, audience and tenant.
+- Use separate partial unique indexes for NULL and non-NULL tenants.
+- Migration 20261208_05 preserves rows and refuses incompatible
+  downgrade without deleting or merging data.
+- Production request-body limits, infrastructure TLS/authentication
+  and real-model injection resistance remain open.
+
 ### ۱۱.۳. کنترل انسانی؛ تصمیم کاربر
 
 - **توسعه پروژه نباید برای تعیین سیاست تصویب نهایی سازمان متوقف شود.** تمام قابلیت‌های تحلیل، پیشنهاد، گزارش و سناریوها پیاده‌سازی و با داده آزمایشی تست می‌شوند.
@@ -876,6 +891,7 @@ storage:
 | 2026-12-08 | R05 memory and structured decision probe | 3/3 Turn، Recall صحیح، 6/6 UTF-8/hash/sequence/status؛ JSON 3/3 و Action/Tool 2/3 اما پذیرش کامل 1/3، list limit=5 به‌جای 2 و Search مجدد؛ Probe مصنوعی | Memory sampled PASS; planner quality open; validate real guarded workflow |
 | 2026-12-08 | R05 real workflow smoke | SSE 4/4 completed؛ list=2، Search یک فراخوانی و دو روز کاری، Citation درست؛ RAG عدد درست اما Fidelity دقیق رد، negative insufficient_evidence؛ Agent 189.60s | Sample workflow passed; persistence/log review and quality/latency risks open |
 | 2026-12-08 | R06 Windows validation | 33/33 regression; scanned Persian PDF 3/3 lines; OCR metadata persisted; 9/9 prior documents preserved | Software validation passed; bilingual OCR accuracy open |
+| 2026-12-08 | R08 security hardening | Reject non-ASCII bearer credentials; preserve ZIP limit errors; validate full text for NUL; bound PDF raster allocation; tenant-scoped checksum uniqueness with NULL-safe partial indexes | 391 passed, 3 skipped; PostgreSQL migration and all 59 rows preserved; CI and production deployment acceptance pending |
 | 2026-12-08 | R07 scenario guards | Require chat:use_internal for structured internal scenarios; non-FAQ records remain internal; bound limitations to 49 details plus overflow count | 30/30 regression; PostgreSQL 2/2; seven scenario oracles passed; commit c2c5520; CI verification pending |
 | 2026-12-08 | R05 persistence and R06 lifecycle / OCR | R05 چهار Conversation و 8 پیام Hash/Status/Sequence PASS، Log قدیمی بدون همبستگی قطعی؛ R06 Ingestion 7/7، Retrieval 10/10، Replace/Reindex v3، 25 regression passed، DOC/English OCR PASS؛ فارسی 20px صحیح، 24px و mixed محدودیت؛ fas 9/10 در برابر fas+eng 6/10، هر دو شناسه انگلیسی نادرست | R05 partial quality/SLA; R06 add OCR quality report, CI/Windows pending; no main step 10 |
 | 2026-12-06 | R03 conversation history repair before Stage 10 | پس از Baseline محلی ۳۱۰ تست موفق و تطابق Profile، محاسبه Byte به‌جای Token و احتمال قطع Turn شناسایی شد. Tokenizer مدل محلی با fallback محافظه‌کارانه و انتخاب جفت‌های کامل، بدون تغییر بودجه ۲۵۶، مدل، API یا Migration پیاده‌سازی شد؛ محتوای History و Secretها Log نمی‌شوند. | implementation; Windows and real LLM validation pending |
@@ -975,6 +991,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.31` | `2026-12-08` | R08 security guards, tenant checksum migration and Windows/PostgreSQL evidence. |
 | `1.6.30` | `2026-12-08` | R06 OCR software validation and R07 permission, audience, bounded output and PostgreSQL integration results. |
 | `1.6.29` | `2026-12-08` | ثبت Persistence R05 و شواهد R06، گزارش Confidence OCR در Metadata موجود بدون تغییر زبان و Migration؛ پذیرش دوزبانه باز. |
 | `1.6.28` | `2026-12-08` | ثبت E2E واقعی چهار سناریو، تفکیک موفقیت نرم‌افزاری از Fidelity و Latency؛ تکمیل شواهد History/Log باز. |

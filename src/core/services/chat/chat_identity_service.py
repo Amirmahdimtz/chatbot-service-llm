@@ -46,6 +46,8 @@ class ChatIdentityService:
         scheme, separator, presented = authorization.partition(" ")
         if not separator or scheme.lower() != "bearer" or not presented:
             return None
+        if not presented.isascii() or not expected.isascii():
+            return None
         if not hmac.compare_digest(presented, expected):
             return None
         return ChatIdentity(subject="synthetic-development-public", audience="public",

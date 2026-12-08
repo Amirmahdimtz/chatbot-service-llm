@@ -21,6 +21,6 @@ def test_stage8_sqlite_migration(monkeypatch, tmp_path):
         cols = {column["name"] for column in inspect(engine).get_columns("chat_messages")}
         assert "scenario_payload" in cols
         with engine.connect() as conn:
-            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "20261115_04"
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "20261208_05"
     finally:
         engine.dispose()

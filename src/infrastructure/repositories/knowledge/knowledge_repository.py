@@ -39,11 +39,12 @@ class KnowledgeRepository(BaseRepository[KnowledgeDocument]):
         return records[:limit], len(records) > limit
 
     async def find_duplicate_async(
-        self, owner: str, audience: str, checksum: str, exclude_id: str
+        self, owner: str, audience: str, checksum: str, exclude_id: str, *, tenant_id: str | None
     ) -> bool:
         async with self._db_context.session() as session:
             return (await session.scalar(select(KnowledgeDocument.id).where(
                 KnowledgeDocument.owner_id == owner, KnowledgeDocument.audience == audience,
+                KnowledgeDocument.tenant_id == tenant_id,
                 KnowledgeDocument.checksum == checksum, KnowledgeDocument.status == "approved",
                 KnowledgeDocument.id != exclude_id,
             ).limit(1))) is not None

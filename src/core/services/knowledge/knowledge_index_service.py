@@ -117,7 +117,9 @@ class KnowledgeIndexService:
             raise ResourceConflict("Document has no current indexed version")
         if document.status == "approved" and document.checksum == checksum and not (reindex or retry):
             raise ResourceConflict("Content already indexed")
-        if await self._documents.find_duplicate_async(identity.subject, identity.audience, checksum, document.id):
+        if await self._documents.find_duplicate_async(
+            identity.subject, identity.audience, checksum, document.id, tenant_id=identity.tenant_id
+        ):
             raise ResourceConflict("Duplicate document")
         if not await self._documents.claim_processing_async(
             document.id, identity.subject, identity.audience, document.version, self._stale_minutes

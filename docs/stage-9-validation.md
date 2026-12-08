@@ -1159,3 +1159,50 @@ synthetic corpus, and inspect actual SSE terminal states, sources,
 tool call counts and persisted history. No document/index writes.
 R05 remains partial: semantic quality and release readiness open;
 main project step 10 not started.
+
+
+### R05 — sampled real RAG and Agent workflow smoke (2026-12-08)
+
+Three native local model health endpoints and all three isolated
+Compose services healthy; app /health OK. Available RAM 2801 MiB,
+commit 57% at one snapshot. No evidence of sustained memory
+headroom under load. Previous documentation commit 031efc3 CI
+run 48025151474 succeeded; current terminal output does not show
+a checkout SHA or independently verify the container image revision.
+
+| Case | Terminal status/type | Total seconds | Assessment |
+| --- | --- | ---: | --- |
+| Explicit list two | completed / agent_generated | 0.23 | one list tool call, two items, exact count |
+| Positive RAG | completed / rag_generated | 78.50 | correct source and number, strict factual-span criterion fails |
+| Agent search | completed / agent_generated | 189.60 | one successful search, correct source and two workdays |
+| Negative RAG | completed / insufficient_evidence | 39.78 | expected abstention, no source event |
+
+Both positive cases returned the expected synthetic hr-leave
+document 96a56f7b-0dbc-41d6-9983-96513a51c38a, chunk
+74aeef58-33f1-57d6-9aff-2e008e86001e, version 1. RAG output mentions
+workdays in the question-like clause, then says two days; it is
+understandable but awkward and lacks the contiguous expected
+two-workday span used by the prior scorer. Agent output explicitly
+states two workdays before the start. All four terminal events
+completed; one tool_start and one matching completed tool_result
+in each Agent request. No duplicate execution observed in this
+sample; cannot infer which planner branch ended the search without
+the internal diagnostic logs.
+
+Agent timing from SSE: first tool start at 60.10 s, tool result
+83.28 s (23.18 s interval), first delta 181.65 s (98.37 s after
+tool result), end 189.60 s (7.95 s after first delta). This is
+end-to-end timing, not a pure generation or planner measurement.
+RAG sources at 37.09 s, first delta at 71.64 s, end 78.50 s.
+Do not raise provider limits or alter live prompts based on
+this one sample. Existing deterministic list and bounded tool
+workflow behave correctly in the sampled cases.
+
+Next: read-only GET of each of the four new conversations, compare
+stored user and assistant content to the original questions and
+concatenated SSE delta hashes, message IDs, ordering and statuses;
+inspect existing sanitized Agent phase logs, without generating
+new responses or changing document/index state. R05 remains
+partial; model semantic reliability and latency are open release
+risks. No production model acceptance, no change to default runtime,
+no main project step 10.

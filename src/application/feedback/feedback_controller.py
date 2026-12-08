@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from src.application.auth import api_error, authenticate_request
+from src.application.error_contract import error_responses
 from src.application.feedback.dtos.feedback_dto import FeedbackCreateDto, FeedbackResponseDto
 from src.core.services.chat.chat_identity_service import ChatIdentityService
 from src.core.services.errors import ResourceConflict, ResourceNotFound
@@ -22,7 +23,8 @@ class FeedbackController:
     def api(self) -> APIRouter:
         router = APIRouter(tags=["Feedback"])
 
-        @router.post("/", response_model=FeedbackResponseDto, status_code=201)
+        @router.post("/", response_model=FeedbackResponseDto, status_code=201,
+                     responses=error_responses(404, 409))
         async def create_feedback_async(payload: FeedbackCreateDto, request: Request):
             request_id = uuid4()
             principal = authenticate_request(request, self._identity, request_id)

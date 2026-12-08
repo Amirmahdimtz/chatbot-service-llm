@@ -1300,3 +1300,20 @@ Main project step 10 has not started.
 - Active application databases have not been migrated.
 - CI verification and production security acceptance remain pending.
 - Main project step 10 has not started.
+
+
+### R09 OpenAPI contract regression
+
+- Base c369e37; tested patch in isolated Windows worktree.
+- Documented 19 API operations, shared application error envelopes,
+  protected route bearer metadata, endpoint-specific status codes and SSE
+  events/headers. No runtime authorization or error handler changes.
+- Compileall and diff validation passed. API regression: 52 passed
+  in 39.89 s, exit code 0; existing Starlette deprecation warning.
+- Application error DTOs were checked against HTTP 401 and 422 responses;
+  framework/proxy errors are outside the documented application envelope.
+- GitHub CI checked directly: R06 8533a410 run 48039191945 success;
+  R07 c2c55207 run 48045437430 success;
+  R08 c369e37b run 48052554049 success.
+- R09 CI pending at record time. Active databases remain unmigrated.
+- Main project step 10 has not started.

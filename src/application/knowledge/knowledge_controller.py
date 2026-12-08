@@ -7,6 +7,7 @@ from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from src.application.auth import api_error, authenticate_request
+from src.application.error_contract import error_responses
 from src.application.knowledge.dtos.knowledge_dto import (
     KnowledgeHitDto, KnowledgeListDto, KnowledgeRegisterDto,
     KnowledgeResponseDto, KnowledgeSearchDto, KnowledgeSearchResultDto,
@@ -112,7 +113,8 @@ class KnowledgeController:
             except Exception as exc:
                 return error_response(exc, request_id)
 
-        @router.post("/{document_id}/upload", response_model=KnowledgeResponseDto)
+        @router.post("/{document_id}/upload", response_model=KnowledgeResponseDto,
+                     responses=error_responses(404, 409, 413))
         async def upload_document_async(document_id: UUID, request: Request, file: UploadFile = File(...)):
             request_id = uuid4()
             principal = authenticate_request(request, self._identity, request_id)
@@ -127,7 +129,8 @@ class KnowledgeController:
             finally:
                 await file.close()
 
-        @router.post("/{document_id}/replace", response_model=KnowledgeResponseDto)
+        @router.post("/{document_id}/replace", response_model=KnowledgeResponseDto,
+                     responses=error_responses(404, 409, 413))
         async def replace_document_async(document_id: UUID, request: Request, file: UploadFile = File(...)):
             request_id = uuid4()
             principal = authenticate_request(request, self._identity, request_id)
@@ -142,7 +145,8 @@ class KnowledgeController:
             finally:
                 await file.close()
 
-        @router.post("/{document_id}/retry", response_model=KnowledgeResponseDto)
+        @router.post("/{document_id}/retry", response_model=KnowledgeResponseDto,
+                     responses=error_responses(404, 409, 413))
         async def retry_document_async(document_id: UUID, request: Request):
             request_id = uuid4()
             principal = authenticate_request(request, self._identity, request_id)
@@ -154,7 +158,8 @@ class KnowledgeController:
             except Exception as exc:
                 return error_response(exc, request_id)
 
-        @router.post("/{document_id}/reindex", response_model=KnowledgeResponseDto)
+        @router.post("/{document_id}/reindex", response_model=KnowledgeResponseDto,
+                     responses=error_responses(404, 409, 413))
         async def reindex_document_async(document_id: UUID, request: Request):
             request_id = uuid4()
             principal = authenticate_request(request, self._identity, request_id)
@@ -168,7 +173,8 @@ class KnowledgeController:
             except Exception as exc:
                 return error_response(exc, request_id)
 
-        @router.post("/{document_id}/publish", response_model=KnowledgeResponseDto)
+        @router.post("/{document_id}/publish", response_model=KnowledgeResponseDto,
+                     responses=error_responses(404, 409))
         async def publish_document_async(document_id: UUID, request: Request):
             request_id = uuid4()
             principal = authenticate_request(request, self._identity, request_id)
@@ -180,7 +186,8 @@ class KnowledgeController:
             except Exception as exc:
                 return error_response(exc, request_id)
 
-        @router.get("/{document_id}", response_model=KnowledgeResponseDto)
+        @router.get("/{document_id}", response_model=KnowledgeResponseDto,
+                    responses=error_responses(404))
         async def get_document_async(document_id: UUID, request: Request):
             request_id = uuid4()
             principal = authenticate_request(request, self._identity, request_id)

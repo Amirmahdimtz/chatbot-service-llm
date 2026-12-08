@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from src.application.auth import api_error, authenticate_request
+from src.application.error_contract import error_responses
 from src.application.conversation.dtos.conversation_dto import (
     ConversationCreateDto, ConversationListDto, ConversationMessageDto, ConversationResponseDto
 )
@@ -56,7 +57,8 @@ class ConversationController:
             except Exception:
                 return api_error("PERSISTENCE_UNAVAILABLE", "Conversation storage unavailable.", 503, request_id)
 
-        @router.get("/{conversation_id}", response_model=ConversationResponseDto)
+        @router.get("/{conversation_id}", response_model=ConversationResponseDto,
+                    responses=error_responses(404))
         async def get_conversation_async(
             conversation_id: UUID, request: Request,
             limit: int = Query(default=50, ge=1, le=100),

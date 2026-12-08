@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from src.application.auth import api_error, authenticate_request
+from src.application.error_contract import error_responses
 from src.application.scenario.dtos.scenario_dto import (
     DevelopmentProgressWriteDto, PendingStatusDto, ScenarioRecordResponseDto,
     ScenarioRecordWriteDto,
@@ -48,7 +49,8 @@ class ScenarioController:
             except Exception:
                 return api_error("PERSISTENCE_UNAVAILABLE", "Scenario storage unavailable.", 503, request_id)
 
-        @router.get("/records/{kind}/{key}", response_model=ScenarioRecordResponseDto)
+        @router.get("/records/{kind}/{key}", response_model=ScenarioRecordResponseDto,
+                    responses=error_responses(404))
         async def get_record_async(kind: str, key: str, request: Request,
                                    audience: str = "internal"):
             request_id = uuid4()
@@ -88,7 +90,8 @@ class ScenarioController:
             except Exception:
                 return api_error("PERSISTENCE_UNAVAILABLE", "Progress storage unavailable.", 503, request_id)
 
-        @router.get("/pending/{pending_id}", response_model=PendingStatusDto)
+        @router.get("/pending/{pending_id}", response_model=PendingStatusDto,
+                    responses=error_responses(404))
         async def pending_status_async(pending_id: str, request: Request):
             request_id = uuid4()
             identity = authenticate_request(request, self._identity, request_id)

@@ -2,7 +2,7 @@
 
 > **نام فایل:** `Chatbot_Service_Implementation_Guide_FA.md`  
 > **پروژه:** `chatbot-service-llm`  
-> **نسخه سند:** `1.6.31`
+> **نسخه سند:** `1.6.32`
 > **تاریخ تدوین:** `2026-11-10`  
 > **وضعیت:** قرارداد محصول و تصمیم‌های معماری مورد توافق؛ برخی تنظیمات مدل و استقرار محلی تا زمان Benchmark قابل اصلاح هستند.  
 > **سند همراه و الزامی:** `Service_Architecture_Guide_FA.md`
@@ -534,6 +534,14 @@ Upload
 
 سناریوهای تخصصی می‌توانند از `ChatService` با Scenario مشخص استفاده کنند؛ Endpoint اختصاصی صرفاً زمانی ساخته شود که قرارداد ساختاریافته مستقلی لازم باشد. تعداد زیاد Controller به‌تنهایی هدف نیست.
 
+### R09 — قرارداد OpenAPI (2026-12-08)
+
+- قرارداد مشترک خطاهای کنترل‌شده Application در `src/application/error_contract.py` تعریف شده است؛ این DTO مشترک بین Featureها قرار می‌گیرد و Handler یا DI جدید نیست.
+- ۱۸ عملیات محافظت‌شده دارای Schema خطاهای 401، 403، 422 و 503 و Header `X-Request-ID` هستند؛ 404، 409 و 413 طبق عملیات مستند شده‌اند. مسیر Health عمومی باقی می‌ماند.
+- پاسخ 422 شامل Error Envelope معمول یا Validation Envelope دارای `fields` است. خطاهای عمومی Framework/Proxy خارج از این قرارداد هستند.
+- SSE شامل `scenario_result` و Headerهای واقعی Stream است؛ خطای بعد از شروع Stream با Event اعلام می‌شود، نه تغییر HTTP status.
+- 52/52 تست API روی Windows در Worktree مبتنی بر c369e37 موفق بود (39.89s). هیچ Migration یا تغییر سیاست هویت انجام نشده است.
+
 ### قرارداد تثبیت‌شده Stage 3 (2026-11-10)
 
 - `POST /api/v1/chat/stream`: درخواست JSON دارای `message` (متن Trim‌شده، ۱ تا ۱۰۰۰ کاراکتر) و `conversation_id` اختیاری از نوع UUID؛ فیلد اضافی/هویت یا Audience ادعایی در Body پذیرفته نمی‌شود.
@@ -891,6 +899,7 @@ storage:
 | 2026-12-08 | R05 memory and structured decision probe | 3/3 Turn، Recall صحیح، 6/6 UTF-8/hash/sequence/status؛ JSON 3/3 و Action/Tool 2/3 اما پذیرش کامل 1/3، list limit=5 به‌جای 2 و Search مجدد؛ Probe مصنوعی | Memory sampled PASS; planner quality open; validate real guarded workflow |
 | 2026-12-08 | R05 real workflow smoke | SSE 4/4 completed؛ list=2، Search یک فراخوانی و دو روز کاری، Citation درست؛ RAG عدد درست اما Fidelity دقیق رد، negative insufficient_evidence؛ Agent 189.60s | Sample workflow passed; persistence/log review and quality/latency risks open |
 | 2026-12-08 | R06 Windows validation | 33/33 regression; scanned Persian PDF 3/3 lines; OCR metadata persisted; 9/9 prior documents preserved | Software validation passed; bilingual OCR accuracy open |
+| 2026-12-08 | R09 OpenAPI contract | Shared application error DTOs; document actual status codes, SSE events and headers without changing runtime handlers | Windows API regression 52/52; R06/R07/R08 CI success confirmed; R09 CI pending |
 | 2026-12-08 | R08 security hardening | Reject non-ASCII bearer credentials; preserve ZIP limit errors; validate full text for NUL; bound PDF raster allocation; tenant-scoped checksum uniqueness with NULL-safe partial indexes | 391 passed, 3 skipped; PostgreSQL migration and all 59 rows preserved; CI and production deployment acceptance pending |
 | 2026-12-08 | R07 scenario guards | Require chat:use_internal for structured internal scenarios; non-FAQ records remain internal; bound limitations to 49 details plus overflow count | 30/30 regression; PostgreSQL 2/2; seven scenario oracles passed; commit c2c5520; CI verification pending |
 | 2026-12-08 | R05 persistence and R06 lifecycle / OCR | R05 چهار Conversation و 8 پیام Hash/Status/Sequence PASS، Log قدیمی بدون همبستگی قطعی؛ R06 Ingestion 7/7، Retrieval 10/10، Replace/Reindex v3، 25 regression passed، DOC/English OCR PASS؛ فارسی 20px صحیح، 24px و mixed محدودیت؛ fas 9/10 در برابر fas+eng 6/10، هر دو شناسه انگلیسی نادرست | R05 partial quality/SLA; R06 add OCR quality report, CI/Windows pending; no main step 10 |
@@ -991,6 +1000,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.32` | `2026-12-08` | R09 OpenAPI contract, SSE and application error documentation; local API regression and previous CI verification. |
 | `1.6.31` | `2026-12-08` | R08 security guards, tenant checksum migration and Windows/PostgreSQL evidence. |
 | `1.6.30` | `2026-12-08` | R06 OCR software validation and R07 permission, audience, bounded output and PostgreSQL integration results. |
 | `1.6.29` | `2026-12-08` | ثبت Persistence R05 و شواهد R06، گزارش Confidence OCR در Metadata موجود بدون تغییر زبان و Migration؛ پذیرش دوزبانه باز. |

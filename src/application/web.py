@@ -13,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from uuid import uuid4
 
+from src.application.error_contract import error_responses
 from src.infrastructure.context.sql_db.psql_dbcontext import PsqlDbContext
 from src.infrastructure.di.inject import inject, resolve
 from src.infrastructure.utils.config_reader import ConfigReader
@@ -94,6 +95,8 @@ class WebService:
                     router,
                     prefix=f"{api_prefix}/{feature_dir.name}",
                     dependencies=([Depends(swagger_bearer)] if feature_dir.name != "health" else []),
+                    responses=(error_responses(401, 403, 422, 503)
+                               if feature_dir.name != "health" else {}),
                 )
             except Exception as exc:
                 raise ControllerDiscoveryError(f"Failed loading {module_name}: {exc}") from exc

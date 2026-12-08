@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.application.auth import api_error, authenticate_request
+from src.application.error_contract import error_responses
 from src.application.chat.dtos.chat_dto import ChatRequestDto
 from src.core.services.chat.chat_identity_service import ChatIdentityService
 from src.core.services.chat.chat_service import ChatService
@@ -35,13 +36,22 @@ class ChatController:
         @router.post("/stream", summary="Stream a persisted local-model response",
                      response_class=StreamingResponse,
                      responses={
-                         200: {"description": "SSE: message_start, tool_start?, tool_result?, sources?, delta*, message_end; errors via error event",
-                               "content": {"text/event-stream": {"schema": {"type": "string"}}}},
-                         401: {"description": "Untrusted identity"},
-                         403: {"description": "Untrusted audience claim"},
-                         404: {"description": "Conversation not found or not owned"},
-                         503: {"description": "Persistence unavailable"},
-                         422: {"description": "Invalid request"},
+                         200: {
+                             "description": (
+                                 "UTF-8 SSE: message_start, optional tool_start, tool_result, "
+                                 "sources, scenario_result and delta events, then message_end. "
+                                 "After streaming begins, failures use an error event and "
+                                 "message_end with status=failed, not a new HTTP status. "
+                                 "A disconnected client may not receive message_end."
+                             ),
+                             "content": {"text/event-stream": {"schema": {"type": "string"}}},
+                             "headers": {
+                                 "X-Request-ID": {"schema": {"type": "string", "format": "uuid"}},
+                                 "Cache-Control": {"schema": {"type": "string"}},
+                                 "X-Accel-Buffering": {"schema": {"type": "string"}},
+                             },
+                         },
+                         **error_responses(404),
                      })
         async def stream_chat_async(payload: ChatRequestDto, request: Request):
             request_id = uuid4()

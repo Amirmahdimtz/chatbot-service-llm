@@ -2,7 +2,7 @@
 
 > **نام فایل:** `Chatbot_Service_Implementation_Guide_FA.md`  
 > **پروژه:** `chatbot-service-llm`  
-> **نسخه سند:** `1.6.32`
+> **نسخه سند:** `1.6.33`
 > **تاریخ تدوین:** `2026-11-10`  
 > **وضعیت:** قرارداد محصول و تصمیم‌های معماری مورد توافق؛ برخی تنظیمات مدل و استقرار محلی تا زمان Benchmark قابل اصلاح هستند.  
 > **سند همراه و الزامی:** `Service_Architecture_Guide_FA.md`
@@ -831,6 +831,17 @@ storage:
 
 ---
 
+### جمع‌بندی برنامه اصلاحات R01–R10 (2026-12-08)
+
+- آخرین نسخه نرم‌افزاری آزمایش‌شده: `365cacce3337b8222d2db271e46faa16b692aa9f`. روی Windows/Python 3.12.10، Compileall، Compose config و Alembic head=`20261208_05` موفق؛ 393 passed، 3 skipped، بدون شکست، 68.85s، exit code 0 و Working Tree تمیز.
+- CI همین SHA، Workflow `48055018269`، completed/success؛ هر چهار Job (Python 3.11/3.12، infrastructure، windows-env) موفق بودند. سه Integration Test اختیاری که در اجرای عمومی Windows به علت نبود تنظیمات Isolation رد شدند، دارای مراحل اختصاصی PostgreSQL/Qdrant در CI موفق هستند. شمارش دقیق اجرای CI از روی وضعیت Job استنتاج نمی‌شود.
+- R01–R04 و R09–R10 در محدوده نرم‌افزاری بررسی‌شده تکمیل شدند. R06–R08 اصلاحات نرم‌افزاری، تست محلی و CI موفق دارند، اما پذیرش Production به معنی تأیید آن‌ها نیست. R05 همچنان partial است: مدل سبک برای توسعه، نه پذیرش دقت و SLA تولید.
+- ریسک‌های باز: دقت و Latency مدل فارسی/Tool Calling، OCR دوزبانه، سقف Catalogue (۲۰۰ رکورد)، Identity Provider سازمان، محدودیت HTTP body پیش از Multipart، TLS/Authentication زیرساخت و مقاومت مدل واقعی در برابر Prompt Injection. Positive Retry/Publish روی زیرساخت واقعی به‌طور مستقل تأیید نشده است. Warning مربوط به Starlette/httpx باقی است.
+- Migration جدید فقط در محیط ایزوله و CI اعتبارسنجی شده است؛ Databaseهای فعال Windows ارتقا نیافته‌اند. اجرای Final Regression به معنای استقرار نسخه جدید روی Containerهای فعال نیست.
+- برنامه اصلاحات از نظر Regression نرم‌افزاری به پایان رسیده است؛ معیارهای پذیرش نهایی محصول در بخش ۱۷ یکجا تأیید نمی‌شوند. مرحله ۱۰ اصلی شروع نشده و هیچ Adapter یا سیاست استقرار جدید در این جمع‌بندی پیاده‌سازی نشده است.
+
+---
+
 ## ۱۷. معیارهای پذیرش نهایی پروژه
 
 - [ ] تمام مؤلفه‌های ۹گانه هسته مشترک بخش ۲ اجرا و تست شده‌اند.
@@ -899,6 +910,7 @@ storage:
 | 2026-12-08 | R05 memory and structured decision probe | 3/3 Turn، Recall صحیح، 6/6 UTF-8/hash/sequence/status؛ JSON 3/3 و Action/Tool 2/3 اما پذیرش کامل 1/3، list limit=5 به‌جای 2 و Search مجدد؛ Probe مصنوعی | Memory sampled PASS; planner quality open; validate real guarded workflow |
 | 2026-12-08 | R05 real workflow smoke | SSE 4/4 completed؛ list=2، Search یک فراخوانی و دو روز کاری، Citation درست؛ RAG عدد درست اما Fidelity دقیق رد، negative insufficient_evidence؛ Agent 189.60s | Sample workflow passed; persistence/log review and quality/latency risks open |
 | 2026-12-08 | R06 Windows validation | 33/33 regression; scanned Persian PDF 3/3 lines; OCR metadata persisted; 9/9 prior documents preserved | Software validation passed; bilingual OCR accuracy open |
+| 2026-12-08 | R10 final regression | Windows 393 passed, 3 skipped, exit 0; Alembic 20261208_05; Compose valid; CI 48055018269 success, all four jobs successful | Software regression complete; R05 quality/SLA and production acceptance open; no main step 10 |
 | 2026-12-08 | R09 OpenAPI contract | Shared application error DTOs; document actual status codes, SSE events and headers without changing runtime handlers | Windows API regression 52/52; R06/R07/R08 CI success confirmed; R09 CI pending |
 | 2026-12-08 | R08 security hardening | Reject non-ASCII bearer credentials; preserve ZIP limit errors; validate full text for NUL; bound PDF raster allocation; tenant-scoped checksum uniqueness with NULL-safe partial indexes | 391 passed, 3 skipped; PostgreSQL migration and all 59 rows preserved; CI and production deployment acceptance pending |
 | 2026-12-08 | R07 scenario guards | Require chat:use_internal for structured internal scenarios; non-FAQ records remain internal; bound limitations to 49 details plus overflow count | 30/30 regression; PostgreSQL 2/2; seven scenario oracles passed; commit c2c5520; CI verification pending |
@@ -1000,6 +1012,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.33` | `2026-12-08` | R10 final regression evidence, CI confirmation and remaining acceptance risks; no main step 10. |
 | `1.6.32` | `2026-12-08` | R09 OpenAPI contract, SSE and application error documentation; local API regression and previous CI verification. |
 | `1.6.31` | `2026-12-08` | R08 security guards, tenant checksum migration and Windows/PostgreSQL evidence. |
 | `1.6.30` | `2026-12-08` | R06 OCR software validation and R07 permission, audience, bounded output and PostgreSQL integration results. |

@@ -1317,3 +1317,31 @@ Main project step 10 has not started.
   R08 c369e37b run 48052554049 success.
 - R09 CI pending at record time. Active databases remain unmigrated.
 - Main project step 10 has not started.
+
+### R10 final repair regression (2026-12-08)
+
+Tested software commit: `365cacce3337b8222d2db271e46faa16b692aa9f`.
+
+- Windows Python 3.12.10: fast-forward pull, clean working tree,
+  compileall and Docker Compose config validation passed.
+- Alembic single head: 20261208_05. No active database migration executed.
+- Full regression: 393 passed, 3 skipped, 0 failed, 68.85 s, exit code 0.
+- Skips: test_stage4_postgres.py (no dedicated test URL),
+  test_stage5_qdrant.py (no explicitly isolated Qdrant instance),
+  test_stage9_postgres.py (no explicitly isolated migrated Stage 9 test DB).
+- Existing StarletteDeprecationWarning for httpx remains; dependencies unchanged.
+- GitHub Actions run 48055018269 directly verified completed/success.
+  Jobs tests (3.11), tests (3.12), infrastructure, windows-env all success.
+  Dedicated CI steps for Stage 4 PostgreSQL, Stage 9 PostgreSQL,
+  actual Qdrant hybrid queries, Alembic migration, Word/OCR smoke,
+  and infrastructure checks all success. These are CI results, not
+  additional executions on the user's Windows system.
+- R09 CI confirmed. Prior R06/R07/R08 CI confirmations are recorded above.
+- R10 software regression complete. R05 remains partial for model
+  quality and SLA. R06–R08 software evidence does not certify production.
+  Bilingual OCR accuracy, actual positive retry/publish recovery,
+  catalogue limit, organizational identity, request-body limits,
+  infrastructure TLS/authentication and real-model injection resistance
+  remain open. No active application database or container changed.
+- This is repair-plan R10, not main project step 10. The latter has
+  not started. Final product/production acceptance is not claimed.

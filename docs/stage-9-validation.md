@@ -1080,3 +1080,38 @@ injection and citation integrity. A negative result is recorded,
 not used to justify repeated arbitrary prompt tweaks. Continue
 memory, structured planner and real authorized RAG/Agent validation;
 R05 remains partial and main project step 10 is not started.
+
+
+### R05 — 1.7B source-label screen (2026-12-08)
+
+Local checkout ef41843; 22 focused tests passed in 6.95 s;
+CI run 47662483340 succeeded. Initial model-list request returned
+503 while loading; the second run verified the intended model.
+Two synthetic JSON reports reviewed; all eight streams completed.
+Temperature 0, cap 256, absolute timeout 120 s, thinking disabled.
+Original question, evidence and system prompt hashes match earlier
+reports; system prompt hash is identical within each paired variant.
+
+| Case / variant | Complete quality passes | Median total (ms) |
+| --- | ---: | ---: |
+| HR baseline | 0/2 | 28039.65 |
+| HR short_source_label | 0/2 | 20966.23 |
+| Research agent_search | 0/2 | 40789.46 |
+| Research agent_short_source_label | 2/2 | 34319.48 |
+
+All four HR answers incorrectly say one workday instead of two.
+Both original Agent responses falsely deny available evidence.
+Both shortened Agent responses include five workdays and no
+conflicting explicit quantity, but describe the committee as the
+source imprecisely. The limited factual scorer is not a citation
+or semantic verifier. Overall 2/8 complete quality passes, four
+incorrect quantities and two false abstentions. Cache/order/load
+effects prevent a causal latency claim. No RAG label change is
+accepted; the Agent short label is diagnostic only pending broader
+regression including negative evidence, injection and citation
+integrity. No production prompt, source mapping, or authorization
+change. Stop repeated narrow prompt screens without new evidence.
+Proceed with fresh synthetic conversation recall and persisted
+history inspection, structured planner and real authorized Agent/RAG
+validation using 1.7B. Semantic correctness remains an open release
+risk; R05 partial. Main project step 10 is not started.

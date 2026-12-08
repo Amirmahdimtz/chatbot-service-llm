@@ -50,6 +50,11 @@ async def main_async() -> None:
         result = await processor.extract_async(scanned, "pdf")
         if "TEST" not in result[0].text.upper():
             raise RuntimeError("Scanned PDF OCR did not recognize synthetic text")
+        quality = result[0].ocr_quality
+        if not (quality and quality["review_required"] is True
+                and quality["quality_status"] in {"low_confidence", "unverified"}
+                and quality["word_count"] > 0):
+            raise RuntimeError("Scanned PDF OCR confidence report missing or unavailable")
     print("stage5-local-doc-and-ocr: passed")
 
 

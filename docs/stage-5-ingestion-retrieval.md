@@ -338,3 +338,15 @@ accuracy; low confidence is a warning rather than a calibrated rejection
 threshold. Empty and punctuation-only OCR are extraction errors.
 No raw recognized words are copied into quality reports. Existing
 versions are unchanged; no automatic corpus reindex is performed.
+
+
+The recorded lifecycle HTTP probe is preserved as
+`src.infrastructure.scripts.probe_r06_lifecycle` (fresh, empty R06
+scope only; do not rerun on the populated test stack). The follow-up
+`src.infrastructure.scripts.check_r06_ocr_quality` requires the existing
+synthetic R06 scope and explicit CHATBOT_R06_LIFECYCLE=1, adds one new
+scanned Persian PDF, checks OCR confidence metadata via upload and GET,
+and verifies previous document versions/status/checksums are unchanged.
+It refuses non-R06 or previously registered OCR-probe documents.
+Run only in the isolated r06-lifecycle app container, never the existing
+benchmark stack. Neither probe changes permissions or deletes documents.

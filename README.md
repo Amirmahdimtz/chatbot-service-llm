@@ -1,5 +1,7 @@
 # chatbot-service-llm
 
+**Synthetic UAT handoff:** [راهنمای فارسی نصب و تست ارزیاب](docs/uat-handoff-fa.md). Use a dedicated checkout and loopback-only Compose project. No organizational credentials, no production data, no internal live authentication bypass. UAT readiness still requires local execution.
+
 Stage 9 [Swagger UI manual testing runbook](docs/stage-9-swagger-manual-tests.md) documents local Bearer authorization and safe, synthetic API probes.
 
 Stage 9 **software acceptance completed** on 2026-11-29: [synthetic seven-scenario suite and validation runbook](docs/stage-9-validation.md), plus the [verified Windows/CI acceptance evidence and deployment-risk checklist](docs/stage-9-acceptance.md). Backend and SSE validation are independent from the local 1.7B model's known answer-quality and CPU latency limitations; passing tests and CI is **not** model/Production certification. No new endpoints or migrations were needed.

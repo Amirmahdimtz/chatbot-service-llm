@@ -1345,3 +1345,9 @@ Tested software commit: `365cacce3337b8222d2db271e46faa16b692aa9f`.
   remain open. No active application database or container changed.
 - This is repair-plan R10, not main project step 10. The latter has
   not started. Final product/production acceptance is not claimed.
+
+### Synthetic UAT handoff preparation
+
+- Final repair evidence remains on software commit 365cacce and documentation commit e60d2d0 (CI 48056030251 success).
+- A dedicated local UAT handoff is documented in [uat-handoff-fa.md](uat-handoff-fa.md). The preparation helper is separate from application runtime. Public live tests and controlled internal scenario oracle must be distinguished.
+- Local Windows preflight, container build, isolated migration, model connectivity, seed and evaluator results are pending. No new deployment or model quality claim. Main project step 10 remains not started.

@@ -2,7 +2,7 @@
 
 > **نام فایل:** `Chatbot_Service_Implementation_Guide_FA.md`  
 > **پروژه:** `chatbot-service-llm`  
-> **نسخه سند:** `1.6.33`
+> **نسخه سند:** `1.6.34`
 > **تاریخ تدوین:** `2026-11-10`  
 > **وضعیت:** قرارداد محصول و تصمیم‌های معماری مورد توافق؛ برخی تنظیمات مدل و استقرار محلی تا زمان Benchmark قابل اصلاح هستند.  
 > **سند همراه و الزامی:** `Service_Architecture_Guide_FA.md`
@@ -842,6 +842,14 @@ storage:
 
 ---
 
+### تحویل آزمایشی UAT (2026-12-08)
+
+- مسیر مستقل و داده مصنوعی، با Checkout و Compose Project `chatbot-uat`، Database `chatbot_stage9_uat` و پورت‌های Loopback 18030/15462/16363. Credentialهای DB و API مستقل‌اند؛ Runtime محلی موجود فقط با کلیدهای خصوصی قابل استفاده است.
+- راهنمای فارسی `docs/uat-handoff-fa.md` و ابزار `scripts/prepare-uat.ps1` برای Preflight، Start، Migration و Connectivity تهیه شدند. تست دستی Public و Oracle کنترل‌شده شش سناریوی Internal جدا هستند؛ مسیر Authentication جدید یا Bypass نداریم.
+- وضعیت UAT: آماده‌سازی Repository انجام شده؛ Preflight، Deployment، Seed و پذیرش ارزیاب هنوز نیازمند اجرای محلی‌اند. این فعالیت شروع مرحله ۱۰ اصلی نیست.
+
+---
+
 ## ۱۷. معیارهای پذیرش نهایی پروژه
 
 - [ ] تمام مؤلفه‌های ۹گانه هسته مشترک بخش ۲ اجرا و تست شده‌اند.
@@ -910,6 +918,7 @@ storage:
 | 2026-12-08 | R05 memory and structured decision probe | 3/3 Turn، Recall صحیح، 6/6 UTF-8/hash/sequence/status؛ JSON 3/3 و Action/Tool 2/3 اما پذیرش کامل 1/3، list limit=5 به‌جای 2 و Search مجدد؛ Probe مصنوعی | Memory sampled PASS; planner quality open; validate real guarded workflow |
 | 2026-12-08 | R05 real workflow smoke | SSE 4/4 completed؛ list=2، Search یک فراخوانی و دو روز کاری، Citation درست؛ RAG عدد درست اما Fidelity دقیق رد، negative insufficient_evidence؛ Agent 189.60s | Sample workflow passed; persistence/log review and quality/latency risks open |
 | 2026-12-08 | R06 Windows validation | 33/33 regression; scanned Persian PDF 3/3 lines; OCR metadata persisted; 9/9 prior documents preserved | Software validation passed; bilingual OCR accuracy open |
+| 2026-12-08 | Synthetic UAT handoff | Dedicated local checkout/project/database and credentials; public manual tests and controlled internal oracle; no authentication bypass | Handoff documentation and helper prepared; Windows UAT execution pending; no main step 10 |
 | 2026-12-08 | R10 final regression | Windows 393 passed, 3 skipped, exit 0; Alembic 20261208_05; Compose valid; CI 48055018269 success, all four jobs successful | Software regression complete; R05 quality/SLA and production acceptance open; no main step 10 |
 | 2026-12-08 | R09 OpenAPI contract | Shared application error DTOs; document actual status codes, SSE events and headers without changing runtime handlers | Windows API regression 52/52; R06/R07/R08 CI success confirmed; R09 CI pending |
 | 2026-12-08 | R08 security hardening | Reject non-ASCII bearer credentials; preserve ZIP limit errors; validate full text for NUL; bound PDF raster allocation; tenant-scoped checksum uniqueness with NULL-safe partial indexes | 391 passed, 3 skipped; PostgreSQL migration and all 59 rows preserved; CI and production deployment acceptance pending |
@@ -1012,6 +1021,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.34` | `2026-12-08` | Synthetic UAT handoff runbook, guarded local preparation helper and acceptance boundaries. |
 | `1.6.33` | `2026-12-08` | R10 final regression evidence, CI confirmation and remaining acceptance risks; no main step 10. |
 | `1.6.32` | `2026-12-08` | R09 OpenAPI contract, SSE and application error documentation; local API regression and previous CI verification. |
 | `1.6.31` | `2026-12-08` | R08 security guards, tenant checksum migration and Windows/PostgreSQL evidence. |

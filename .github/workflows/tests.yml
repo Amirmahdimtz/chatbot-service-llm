@@ -170,3 +170,45 @@ jobs:
               throw "UAT preparation script must be ASCII for Windows PowerShell 5.1."
           }
           Write-Host "UAT PowerShell syntax and ASCII checks passed. Docker execution not exercised by this step."
+
+      - name: Verify optional UAT runtime keys in legacy environment files
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Tokens = $null
+          $Errors = $null
+          $Ast = [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path '.\scripts\prepare-uat.ps1').ProviderPath,
+              [ref]$Tokens, [ref]$Errors
+          )
+          if ($Errors.Count -ne 0) { throw 'UAT syntax errors.' }
+          $Function = $Ast.Find({
+              param($Node)
+              $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+              $Node.Name -eq 'Read-OptionalRuntimeKey'
+          }, $false)
+          if (-not $Function) { throw 'Runtime key reader missing.' }
+          . ([scriptblock]::Create($Function.Extent.Text))
+          foreach ($Name in @('CHATBOT_LLM_API_KEY', 'CHATBOT_EMBEDDING_API_KEY', 'CHATBOT_RERANKING_API_KEY')) {
+              if ((Read-OptionalRuntimeKey 'OTHER=value' $Name) -cne '') {
+                  throw 'Missing optional key must default to empty.'
+              }
+              foreach ($Newline in @("`n", "`r`n")) {
+                  $Blank = $Name + '=' + $Newline + 'OTHER=value'
+                  $Present = $Name + '=synthetic-key_123' + $Newline + 'OTHER=value'
+                  if ((Read-OptionalRuntimeKey $Blank $Name) -cne '') { throw 'Empty key changed.' }
+                  if ((Read-OptionalRuntimeKey $Present $Name) -cne 'synthetic-key_123') {
+                      throw 'Existing key changed.'
+                  }
+                  $Rejected = $false
+                  try {
+                      $null = Read-OptionalRuntimeKey ($Present + $Newline + $Name + '=duplicate') $Name
+                  }
+                  catch {
+                      if ($_.Exception.Message -notlike 'Duplicate * entries in the private environment file.') { throw }
+                      $Rejected = $true
+                  }
+                  if (-not $Rejected) { throw 'Duplicate keys were accepted.' }
+              }
+          }
+          Write-Host 'Optional runtime key compatibility passed (missing, empty, present, duplicate; LF/CRLF).'

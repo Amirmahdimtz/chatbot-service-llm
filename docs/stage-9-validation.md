@@ -1351,3 +1351,9 @@ Tested software commit: `365cacce3337b8222d2db271e46faa16b692aa9f`.
 - Final repair evidence remains on software commit 365cacce and documentation commit e60d2d0 (CI 48056030251 success).
 - A dedicated local UAT handoff is documented in [uat-handoff-fa.md](uat-handoff-fa.md). The preparation helper is separate from application runtime. Public live tests and controlled internal scenario oracle must be distinguished.
 - Local Windows preflight, container build, isolated migration, model connectivity, seed and evaluator results are pending. No new deployment or model quality claim. Main project step 10 remains not started.
+
+### UAT legacy environment compatibility
+
+- Windows worktree creation on 6737bf2 succeeded. Preflight stopped before creating the UAT environment because the optional embedding key did not have exactly one entry in the legacy source env.
+- Optional missing runtime keys now use the same empty default as Compose; duplicate entries and invalid key formats still stop preparation. Source env, application authentication and model settings are unchanged. Focused Windows CI tests cover absent, empty, present and duplicate keys with LF/CRLF.
+- Local retry, runtime connectivity, deployment and seed remain pending.

@@ -24,10 +24,11 @@ function Invoke-DockerChecked {
     return $Result
 }
 
-function Read-Entry {
+function Read-OptionalRuntimeKey {
     param([string]$Contents, [string]$Name)
     $Entries = [regex]::Matches($Contents, '(?m)^' + [regex]::Escape($Name) + '=([^\r\n]*)')
-    if ($Entries.Count -ne 1) { throw "Expected one $Name entry in the private environment file." }
+    if ($Entries.Count -gt 1) { throw "Duplicate $Name entries in the private environment file." }
+    if ($Entries.Count -eq 0) { return '' }
     return $Entries[0].Groups[1].Value
 }
 
@@ -97,7 +98,8 @@ try {
         if ($RuntimeEnvPath) {
             $Source = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $RuntimeEnvPath).ProviderPath)
             foreach ($Name in @('CHATBOT_LLM_API_KEY', 'CHATBOT_EMBEDDING_API_KEY', 'CHATBOT_RERANKING_API_KEY')) {
-                $Value = Read-Entry $Source $Name
+                # Match Compose's optional empty runtime key defaults for older .env files.
+                $Value = Read-OptionalRuntimeKey $Source $Name
                 if ($Value -cnotmatch '^[A-Za-z0-9_-]*$') {
                     throw "Runtime key format requires local manual review: $Name"
                 }

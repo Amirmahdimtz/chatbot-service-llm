@@ -68,7 +68,7 @@ Set-Location 'D:\chatbot-service-llm-uat'
 .\scripts\prepare-uat.ps1 -Start
 ~~~
 
-این دستور فقط Project جدید را Build و Start می‌کند، Alembic را در همان Container اجرا و PostgreSQL، Qdrant، Storage، LLM readiness و Health را بررسی می‌کند. Embedding/Reranking در مرحله Seed/Query به‌صورت واقعی بررسی می‌شوند؛ Health به‌تنهایی کافی نیست. در صورت شکست پس از شروع، مجدداً Prepare/Start نکنید؛ وضعیت همان Project را بدون چاپ Env بررسی کنید:
+این دستور فقط Image برنامه UAT را با Build جداگانه می‌سازد و سپس Project جدید را با --no-build راه‌اندازی می‌کند. خروجی Docker مستقیماً در Terminal با --ansi never و --progress plain نمایش داده می‌شود؛ اجرا را داخل Pipeline یا متغیر Capture نکنید. Alembic در همان Container اجرا و PostgreSQL، Qdrant، Storage، LLM readiness و Health بررسی می‌شوند. Embedding/Reranking در مرحله Seed/Query به‌صورت واقعی بررسی می‌شوند؛ Health به‌تنهایی کافی نیست. در صورت شکست، ابتدا وضعیت همان Project را بدون چاپ Env بررسی کنید. اگر Container، Volume، Network یا محتوای Storage ایجاد شده باشد، مجدداً Prepare/Start نکنید و هیچ Resource را حذف نکنید. تنها در صورت نبود منابع UAT و خالی بودن Storage، اجرای مجدد با .env موجود مجاز است:
 
 ~~~powershell
 docker compose --project-name chatbot-uat --env-file .env -f compose.yaml ps

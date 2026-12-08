@@ -1363,3 +1363,10 @@ Tested software commit: `365cacce3337b8222d2db271e46faa16b692aa9f`.
 - Windows preflight on 0284e68 stopped before env creation/deployment because host port 18030 was occupied. No existing service stopped.
 - Initial preparation now selects the first available loopback port per bounded range (app 18030-18049, PostgreSQL 15462-15481, Qdrant 16363-16382); uses listener inspection and an exclusive bind probe. Selected ports are stored in the dedicated env. Subsequent Start validates the saved values and rejects conflicts rather than silently remapping them. Bind probes do not reserve ports until Docker starts.
 - Runbook seed and smoke URLs follow the selected ports. CI selector checks added with simulated occupied/excluded ports and exhausted range. Local preflight and Docker execution remain pending. Prior optional-key CI 48059969828 passed.
+
+### UAT Windows console compatibility
+
+- Windows preflight on 6f42186 passed; selected loopback app 18032, PostgreSQL 15462, Qdrant 16363. Private UAT env created. Free RAM 4496 MiB at preparation and 4388 MiB before Start. CI 48062216349 success.
+- Start returned `failed to get console: The handle is invalid.` during the combined captured Docker up/build invocation; no confirmed migration or seeding. Exact resource state after the failed command requires local inspection.
+- Likely issue is Windows console output capture. Separate app build and up --no-build, use plain progress/no ANSI and direct Docker invocation for build, start, migrations and checks. Preserve all existing preflight guards; capture only read-only machine-readable inspection results. Existing credentials and application code unchanged.
+- Retry only when UAT resources are absent and storage empty; otherwise inspect the isolated project before resuming. Local validation and new CI pending; no main step 10.

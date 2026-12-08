@@ -26,6 +26,17 @@ function Invoke-DockerChecked {
     return $Result
 }
 
+# Do not capture or pipe long-running Docker commands on Windows. BuildKit's
+# console handling needs native console handles even when progress is plain.
+function Invoke-DockerCommand {
+    param([string]$Operation, [string[]]$Arguments)
+    Write-Host "UAT Docker operation: $Operation"
+    & docker @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker operation '$Operation' failed (exit $LASTEXITCODE). Review local diagnostics."
+    }
+}
+
 function Read-OptionalRuntimeKey {
     param([string]$Contents, [string]$Name)
     $Entries = [regex]::Matches($Contents, '(?m)^' + [regex]::Escape($Name) + '=([^\r\n]*)')
@@ -215,10 +226,13 @@ try {
     }
 
     New-Item -ItemType Directory -Force -Path $Storage | Out-Null
-    Invoke-DockerChecked ($ComposeArgs + @('up', '-d', '--build', '--wait', '--wait-timeout', '240')) | Out-Host
-    Invoke-DockerChecked ($ComposeArgs + @('exec', '-T', 'app', 'python', '-m', 'alembic', '-c', 'src/infrastructure/alembic/alembic.ini', 'upgrade', 'head')) | Out-Host
-    Invoke-DockerChecked ($ComposeArgs + @('exec', '-T', 'app', 'python', '-m', 'alembic', '-c', 'src/infrastructure/alembic/alembic.ini', 'current')) | Out-Host
-    Invoke-DockerChecked ($ComposeArgs + @('exec', '-T', 'app', 'python', '-m', 'src.infrastructure.scripts.check_infrastructure', '--llm')) | Out-Host
+    $PlainComposeArgs = @('compose', '--ansi', 'never', '--progress', 'plain',
+        '--project-name', $Project, '--env-file', $EnvPath, '-f', 'compose.yaml')
+    Invoke-DockerCommand -Operation 'Build app image' -Arguments ($PlainComposeArgs + @('build', 'app'))
+    Invoke-DockerCommand -Operation 'Start isolated services' -Arguments ($PlainComposeArgs + @('up', '-d', '--no-build', '--wait', '--wait-timeout', '240'))
+    Invoke-DockerCommand -Operation 'Upgrade UAT database' -Arguments ($PlainComposeArgs + @('exec', '-T', 'app', 'python', '-m', 'alembic', '-c', 'src/infrastructure/alembic/alembic.ini', 'upgrade', 'head'))
+    Invoke-DockerCommand -Operation 'Verify UAT migration' -Arguments ($PlainComposeArgs + @('exec', '-T', 'app', 'python', '-m', 'alembic', '-c', 'src/infrastructure/alembic/alembic.ini', 'current'))
+    Invoke-DockerCommand -Operation 'Check infrastructure and LLM' -Arguments ($PlainComposeArgs + @('exec', '-T', 'app', 'python', '-m', 'src.infrastructure.scripts.check_infrastructure', '--llm'))
     $Health = Invoke-RestMethod "http://127.0.0.1:$($Ports.app)/api/v1/health"
     if ($Health.status -cne 'ok') { throw 'UAT liveness failed.' }
     Write-Host 'UAT infrastructure and LLM readiness: PASS. Synthetic seeding and manual UAT remain.'

@@ -1245,3 +1245,37 @@ No automatic confidence-based acceptance or rejection of nonempty text.
 Tests added; new code execution and CI acceptance pending at recording.
 R06 remains partial pending software verification and OCR accuracy risk;
 main project step 10 not started.
+
+
+### R06 Windows verification and R07 scenario repairs
+
+R06 validated on 8533a410:
+- Compileall passed; 33 regression tests passed in 12.57 s.
+- Actual DOC and English OCR smoke passed.
+- Persian scanned PDF: 3/3 expected lines.
+- OCR report: 14 words, mean confidence 86.6,
+  one word below threshold 70, review_required=true.
+- Upload and GET metadata matched; nine prior documents preserved.
+- Probe exit code 0.
+- General bilingual OCR accuracy remains unverified.
+- Positive publish and retry recovery were controlled tests.
+
+R07 validated on the isolated review worktree:
+- Initial scenario baseline: 19 passed.
+- Stage 9 scenario regression: 7 passed.
+- Three targeted fixes: internal chat permission,
+  non-FAQ audience enforcement, bounded limitations.
+- Four new tests; all 30 regression tests passed in 19.44 s.
+- Dedicated PostgreSQL database chatbot_stage9_ci,
+  Alembic 20261115_04 head.
+- Seed idempotency and tenant boundary: passed in 4.14 s.
+- Seven-scenario SSE and persistence oracle on PostgreSQL:
+  passed in 8.53 s; six unrelated tests deselected.
+- Integration exit code 0.
+- Commit c2c55207e34f07a96fb601609869b4476f85f6bd
+  pushed to main and verified by Git fetch.
+
+Remaining risks: 200-record catalogue limit, actual organizational
+identity integration, production model quality and SLA.
+Latest CI status not independently verified.
+Main project step 10 has not started.

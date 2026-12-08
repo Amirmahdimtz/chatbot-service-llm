@@ -2,7 +2,7 @@
 
 > **نام فایل:** `Chatbot_Service_Implementation_Guide_FA.md`  
 > **پروژه:** `chatbot-service-llm`  
-> **نسخه سند:** `1.6.29`  
+> **نسخه سند:** `1.6.30`
 > **تاریخ تدوین:** `2026-11-10`  
 > **وضعیت:** قرارداد محصول و تصمیم‌های معماری مورد توافق؛ برخی تنظیمات مدل و استقرار محلی تا زمان Benchmark قابل اصلاح هستند.  
 > **سند همراه و الزامی:** `Service_Architecture_Guide_FA.md`
@@ -875,6 +875,8 @@ storage:
 | 2026-12-08 | R05 source-label A/B review | 22 passed، CI موفق؛ HR 0/2 vs 0/2، Research Agent 0/2 vs 2/2؛ 8 completed، 2 factual quality passes؛ تغییر عملیاتی پذیرفته نیست | R05 partial; continue memory, planner and E2E validation |
 | 2026-12-08 | R05 memory and structured decision probe | 3/3 Turn، Recall صحیح، 6/6 UTF-8/hash/sequence/status؛ JSON 3/3 و Action/Tool 2/3 اما پذیرش کامل 1/3، list limit=5 به‌جای 2 و Search مجدد؛ Probe مصنوعی | Memory sampled PASS; planner quality open; validate real guarded workflow |
 | 2026-12-08 | R05 real workflow smoke | SSE 4/4 completed؛ list=2، Search یک فراخوانی و دو روز کاری، Citation درست؛ RAG عدد درست اما Fidelity دقیق رد، negative insufficient_evidence؛ Agent 189.60s | Sample workflow passed; persistence/log review and quality/latency risks open |
+| 2026-12-08 | R06 Windows validation | 33/33 regression; scanned Persian PDF 3/3 lines; OCR metadata persisted; 9/9 prior documents preserved | Software validation passed; bilingual OCR accuracy open |
+| 2026-12-08 | R07 scenario guards | Require chat:use_internal for structured internal scenarios; non-FAQ records remain internal; bound limitations to 49 details plus overflow count | 30/30 regression; PostgreSQL 2/2; seven scenario oracles passed; commit c2c5520; CI verification pending |
 | 2026-12-08 | R05 persistence and R06 lifecycle / OCR | R05 چهار Conversation و 8 پیام Hash/Status/Sequence PASS، Log قدیمی بدون همبستگی قطعی؛ R06 Ingestion 7/7، Retrieval 10/10، Replace/Reindex v3، 25 regression passed، DOC/English OCR PASS؛ فارسی 20px صحیح، 24px و mixed محدودیت؛ fas 9/10 در برابر fas+eng 6/10، هر دو شناسه انگلیسی نادرست | R05 partial quality/SLA; R06 add OCR quality report, CI/Windows pending; no main step 10 |
 | 2026-12-06 | R03 conversation history repair before Stage 10 | پس از Baseline محلی ۳۱۰ تست موفق و تطابق Profile، محاسبه Byte به‌جای Token و احتمال قطع Turn شناسایی شد. Tokenizer مدل محلی با fallback محافظه‌کارانه و انتخاب جفت‌های کامل، بدون تغییر بودجه ۲۵۶، مدل، API یا Migration پیاده‌سازی شد؛ محتوای History و Secretها Log نمی‌شوند. | implementation; Windows and real LLM validation pending |
 | 2026-11-29 | Swagger API manual verification after Stage 9 | برای تست دستی با Swagger، OpenAPI مسیرهای محافظت‌شده از HTTP Bearer scheme اختیاری (`auto_error=False`) استفاده می‌کند تا Swagger بتواند Header را ارسال کند؛ کنترل حقیقی هویت و Permission همچنان به `ChatIdentityService` و Controllerها تعلق دارد و بدون توکن، `401` برقرار است. `/health` بدون احراز هویت باقی می‌ماند؛ راهنمای آزمایش Public و جداسازی داده مصنوعی Benchmark اضافه شد. Stage 10 آغاز نشده است | development-only manual testing; no permission bypass |
@@ -973,6 +975,7 @@ LLM، Embedding و Reranking محلی، Runtime اصلی llama.cpp، Vector DB �
 | نسخه | تاریخ | تغییر |
 |---|---|---|
 | `1.0.0` | `2026-11-10` | تدوین سند جامع از تصمیم‌های توافق‌شده درباره هسته چت‌بات، پنج سناریو، Agent داخلی، یک Deployment، LLM محلی، Qdrant، RAG، SSE، Storage، تست و سخت‌افزار محلی. |
+| `1.6.30` | `2026-12-08` | R06 OCR software validation and R07 permission, audience, bounded output and PostgreSQL integration results. |
 | `1.6.29` | `2026-12-08` | ثبت Persistence R05 و شواهد R06، گزارش Confidence OCR در Metadata موجود بدون تغییر زبان و Migration؛ پذیرش دوزبانه باز. |
 | `1.6.28` | `2026-12-08` | ثبت E2E واقعی چهار سناریو، تفکیک موفقیت نرم‌افزاری از Fidelity و Latency؛ تکمیل شواهد History/Log باز. |
 | `1.6.27` | `2026-12-08` | ثبت Memory/Persistence و محدودیت Structured Planner؛ حفظ Guardهای Agent و ادامه E2E واقعی. |
